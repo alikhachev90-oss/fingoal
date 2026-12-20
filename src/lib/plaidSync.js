@@ -1,77 +1,48 @@
-import * as db from './db'
-import { mapPlaidTransaction } from './plaidCategoryMap'
+import { supabase, supabaseEnabled } from './supabaseClient'
+import { notifyChange } from './db'
 
-function cursorKey(userId, context) {
-  return `fintera_plaid_cursor_${userId}_${context}`
-}
-function importedKey(userId, context) {
-  return `fintera_plaid_imported_${userId}_${context}`
-}
-
-function getCursor(userId, context) {
-  return localStorage.getItem(cursorKey(userId, context)) || null
-}
-function saveCursor(userId, context, cursor) {
-  if (cursor) localStorage.setItem(cursorKey(userId, context), cursor)
-}
-function getImportedIds(userId, context) {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(importedKey(userId, context))) || [])
-  } catch {
-    return new Set()
-  }
-}
-function saveImportedIds(userId, context, set) {
-  localStorage.setItem(importedKey(userId, context), JSON.stringify([...set]))
-}
-
-async function callPlaidApi(path, pin, body) {
-  const res = await fetch(`/api/plaid/${path}`, {
+// Talks to /api/plaid/* with the person's own session. The bank's access
+// token never comes to the phone — the server keeps it, encrypted.
+async function call(action, body) {
+  if (!supabaseEnabled) throw new Error('backend_off')
+  const { data } = await supabase.auth.getSession()
+  const res = await fetch(`/api/plaid/${action}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-owner-pin': pin },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data?.session?.access_token || ''}` },
     body: JSON.stringify(body || {}),
   })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data?.error || `request_failed_${res.status}`)
-  return data
+  const json = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(json?.error || `request_failed_${res.status}`)
+  return json
 }
 
-export async function createLinkToken(pin) {
-  const data = await callPlaidApi('create-link-token', pin)
-  return data.link_token
+export const createLinkToken = (lang) => call('link-token', { lang }).then((d) => d.link_token)
+export const exchangePublicToken = (publicToken, institutionName) => call('exchange', { public_token: publicToken, institution_name: institutionName })
+export const listBankItems = () => call('items').then((d) => d.items || [])
+export const removeBankItem = (itemId) => call('remove', { item_id: itemId })
+
+const LAST_SYNC_KEY = 'fintera_bank_last_sync'
+
+// Pull new bank transactions now (the server also does this on its own when
+// the bank sends news). Lets the screens refresh when something came in.
+export async function syncBanks() {
+  const result = await call('sync')
+  try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())) } catch { /* ignore */ }
+  if (result.added > 0) notifyChange()
+  return result
 }
 
-export async function exchangePublicToken(pin, publicToken) {
-  return callPlaidApi('exchange-token', pin, { public_token: publicToken })
+// On opening the app: a quiet sync at most every 15 minutes, only once a bank
+// has been linked on this device.
+export function syncBanksIfDue() {
+  try {
+    if (!localStorage.getItem('fintera_bank_linked')) return
+    const last = Number(localStorage.getItem(LAST_SYNC_KEY) || 0)
+    if (Date.now() - last < 15 * 60 * 1000) return
+  } catch { return }
+  syncBanks().catch(() => {})
 }
 
-// Pulls everything new since the last sync, maps it into this app's category
-// tree, and inserts it as normal transactions (so every existing feature —
-// insights, the subscription radar, the course — sees it without changes).
-// Returns { importedCount, skippedCount }.
-export async function syncPlaidTransactions(userId, context, pin) {
-  const cursor = getCursor(userId, context)
-  const imported = getImportedIds(userId, context)
-
-  const { added, next_cursor } = await callPlaidApi('transactions', pin, { cursor })
-
-  let importedCount = 0
-  let skippedCount = 0
-  for (const raw of added) {
-    if (imported.has(raw.transaction_id)) continue
-    const mapped = mapPlaidTransaction(raw)
-    if (!mapped) {
-      skippedCount += 1
-      imported.add(raw.transaction_id)
-      continue
-    }
-    const { external_id, ...tx } = mapped
-    await db.addTransaction(userId, context, tx)
-    imported.add(external_id)
-    importedCount += 1
-  }
-
-  saveImportedIds(userId, context, imported)
-  saveCursor(userId, context, next_cursor)
-  return { importedCount, skippedCount }
+export function markBankLinked() {
+  try { localStorage.setItem('fintera_bank_linked', '1') } catch { /* ignore */ }
 }

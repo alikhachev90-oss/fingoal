@@ -1,0 +1,120 @@
+import { getPlaid, getSupabase, authUser, plaidConfigured, encryptToken, decryptToken, ensureAppAccounts, syncItem, notifyNewTransactions, plaidErrorInfo } from './_lib.js'
+
+// One function for all bank-linking calls (keeps the Vercel function count low):
+//   POST /api/plaid/link-token  → token to open Plaid Link on the phone
+//   POST /api/plaid/exchange    → save a new bank connection, first sync
+//   POST /api/plaid/sync        → pull new transactions now
+//   POST /api/plaid/items       → the person's connected banks (no secrets)
+//   POST /api/plaid/remove      → disconnect a bank
+//   POST /api/plaid/webhook     → Plaid says there is something new
+//   GET  /api/plaid/status      → is the backend configured (health check)
+const PLAID_LANGS = ['en', 'es', 'fr']
+
+export default async function handler(req, res) {
+  const action = req.query?.action
+  if (action === 'status') {
+    return res.status(200).json({ ok: true, configured: plaidConfigured(), env: process.env.PLAID_ENV === 'production' ? 'production' : 'sandbox' })
+  }
+  if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' })
+  if (!plaidConfigured()) return res.status(503).json({ error: 'plaid_not_configured' })
+
+  const supabase = getSupabase()
+  const plaid = getPlaid()
+
+  // Webhooks are not trusted beyond the item id: all they can do is make us
+  // fetch from Plaid with our own token, which is harmless.
+  if (action === 'webhook') {
+    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {}
+    const { data: item } = await supabase.from('bank_items').select('*').eq('item_id', String(body.item_id || '')).maybeSingle()
+    if (!item) return res.status(200).json({ ok: true, ignored: true })
+    try {
+      if (body.webhook_type === 'TRANSACTIONS') {
+        const fresh = await syncItem(supabase, plaid, item)
+        await notifyNewTransactions(supabase, item.user_id, fresh)
+      } else if (body.webhook_type === 'ITEM' && body.error) {
+        await supabase.from('bank_items').update({ status: body.error.error_code === 'ITEM_LOGIN_REQUIRED' ? 'login_required' : 'error' }).eq('item_id', item.item_id)
+      }
+    } catch (err) {
+      console.error('plaid webhook', plaidErrorInfo(err))
+    }
+    return res.status(200).json({ ok: true })
+  }
+
+  const user = await authUser(req, supabase)
+  if (!user) return res.status(401).json({ error: 'unauthorized' })
+  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {}
+
+  try {
+    if (action === 'link-token') {
+      const lang = PLAID_LANGS.includes(body.lang) ? body.lang : 'en'
+      const host = req.headers['x-forwarded-host'] || req.headers.host
+      const { data } = await plaid.linkTokenCreate({
+        user: { client_user_id: user.id },
+        client_name: 'Finterio',
+        products: ['transactions'],
+        transactions: { days_requested: 60 },
+        country_codes: ['US'],
+        language: lang,
+        webhook: `https://${host}/api/plaid/webhook`,
+      })
+      return res.status(200).json({ link_token: data.link_token })
+    }
+
+    if (action === 'exchange') {
+      if (!body.public_token) return res.status(400).json({ error: 'missing_public_token' })
+      const { data: ex } = await plaid.itemPublicTokenExchange({ public_token: body.public_token })
+      const item = {
+        item_id: ex.item_id,
+        user_id: user.id,
+        context: 'personal',
+        access_token_enc: encryptToken(ex.access_token),
+        institution_name: String(body.institution_name || '').slice(0, 80) || null,
+        accounts: {},
+        status: 'ok',
+      }
+      const { data: acc } = await plaid.accountsGet({ access_token: ex.access_token })
+      item.accounts = await ensureAppAccounts(supabase, item, acc.accounts || [])
+      const { error } = await supabase.from('bank_items').upsert(item, { onConflict: 'item_id' })
+      if (error) return res.status(500).json({ error: 'save_failed', detail: error.message })
+      // The first sync often finds nothing yet — Plaid sends a webhook when the history is ready.
+      await syncItem(supabase, plaid, { ...item, cursor: null }).catch(() => {})
+      return res.status(200).json({ ok: true, item_id: ex.item_id, accounts: (acc.accounts || []).length })
+    }
+
+    if (action === 'sync') {
+      const { data: items } = await supabase.from('bank_items').select('*').eq('user_id', user.id)
+      let added = 0
+      for (const item of items || []) {
+        try {
+          const fresh = await syncItem(supabase, plaid, item)
+          added += fresh.length
+          await notifyNewTransactions(supabase, user.id, fresh)
+        } catch (err) {
+          const info = plaidErrorInfo(err)
+          if (info.error_code === 'ITEM_LOGIN_REQUIRED') await supabase.from('bank_items').update({ status: 'login_required' }).eq('item_id', item.item_id)
+          console.error('plaid sync', info)
+        }
+      }
+      return res.status(200).json({ ok: true, added })
+    }
+
+    if (action === 'items') {
+      const { data: items } = await supabase.from('bank_items').select('item_id,institution_name,status,last_synced_at,created_at,accounts').eq('user_id', user.id)
+      return res.status(200).json({ items: (items || []).map((i) => ({ ...i, accounts: Object.keys(i.accounts || {}).length })) })
+    }
+
+    if (action === 'remove') {
+      const { data: item } = await supabase.from('bank_items').select('*').eq('user_id', user.id).eq('item_id', String(body.item_id || '')).maybeSingle()
+      if (!item) return res.status(404).json({ error: 'not_found' })
+      await plaid.itemRemove({ access_token: decryptToken(item.access_token_enc) }).catch(() => {})
+      await supabase.from('bank_items').delete().eq('item_id', item.item_id)
+      return res.status(200).json({ ok: true })
+    }
+
+    return res.status(404).json({ error: 'unknown_action' })
+  } catch (err) {
+    const info = plaidErrorInfo(err)
+    console.error('plaid', action, info)
+    return res.status(500).json({ error: 'plaid_error', detail: info })
+  }
+}

@@ -31,7 +31,7 @@ function uid() {
 // data once would keep showing it after you logged something elsewhere. Every
 // write announces itself; screens listen via useDataVersion() and reload.
 let changeTimer = 0
-function notifyChange() {
+export function notifyChange() {
   clearTimeout(changeTimer)
   changeTimer = setTimeout(() => window.dispatchEvent(new Event('fintera-data-changed')), 50)
 }

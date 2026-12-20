@@ -65,21 +65,41 @@ const PRIMARY_MAP = {
   BANK_FEES: { group: 'needs', key: 'other' },
 }
 
-// A Plaid transaction: positive `amount` = money OUT (an expense), negative = money IN
-// (income/refund/transfer in). Returns null for money-in rows — this tracker is
-// about spending, not income. Returns {amount, date, comment, group, category_key,
-// sub, external_id} ready for db.addTransaction, or null to skip.
+// Money moving between your own accounts, or paying off a card whose
+// purchases are already counted — importing these would double-count.
+const SKIP_DETAILED = new Set([
+  'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT',
+  'TRANSFER_IN_ACCOUNT_TRANSFER',
+  'TRANSFER_OUT_ACCOUNT_TRANSFER',
+  'TRANSFER_IN_SAVINGS',
+  'TRANSFER_IN_CASH_ADVANCES_AND_LOANS',
+])
+
+// A Plaid transaction: positive `amount` = money OUT (an expense), negative =
+// money IN. Returns {amount, date, comment, group, category_key, sub,
+// external_id, pending} ready to insert, or null to skip.
 export function mapPlaidTransaction(tx) {
-  if (!tx || tx.amount === undefined || tx.amount <= 0) return null
+  if (!tx || tx.amount === undefined || tx.amount === 0) return null
   const pfc = tx.personal_finance_category || {}
-  const mapped = DETAILED_MAP[pfc.detailed] || PRIMARY_MAP[pfc.primary] || { group: 'wants', key: 'other' }
-  return {
-    amount: tx.amount,
-    date: tx.date,
+  if (SKIP_DETAILED.has(pfc.detailed)) return null
+  const base = {
+    date: tx.authorized_date || tx.date,
     comment: tx.merchant_name || tx.name || '',
-    group: mapped.group,
-    category_key: mapped.key,
-    sub: mapped.sub || null,
+    sub: null,
     external_id: tx.transaction_id,
+    pending: Boolean(tx.pending),
   }
+  if (tx.amount < 0) {
+    // Money in: pay, a refund, money from someone. Other inflows are skipped.
+    if (pfc.primary === 'INCOME') {
+      const key = pfc.detailed === 'INCOME_WAGES' || pfc.detailed === 'INCOME_SALARY' ? 'salary' : 'other'
+      return { ...base, amount: -tx.amount, group: 'income', category_key: key }
+    }
+    if (pfc.primary === 'TRANSFER_IN') return { ...base, amount: -tx.amount, group: 'income', category_key: 'transfer' }
+    if (pfc.detailed && pfc.detailed.includes('REFUND')) return { ...base, amount: -tx.amount, group: 'income', category_key: 'refund' }
+    return null
+  }
+  if (pfc.primary === 'TRANSFER_IN') return null
+  const mapped = DETAILED_MAP[pfc.detailed] || PRIMARY_MAP[pfc.primary] || { group: 'wants', key: 'other' }
+  return { ...base, amount: tx.amount, group: mapped.group, category_key: mapped.key, sub: mapped.sub || null }
 }

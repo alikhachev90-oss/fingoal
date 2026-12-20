@@ -4,6 +4,7 @@ import { AppProvider, useApp } from './context/AppContext'
 import { getBackground } from './lib/backgrounds'
 import { checkDueReminders } from './lib/reminders'
 import { syncServerReminders } from './lib/serverReminders'
+import { syncBanksIfDue } from './lib/plaidSync'
 import { getGoalReminder, checkGoalReminderDue } from './lib/goalReminders'
 import { computeGoalPlan, deriveMonthlyIncome } from './lib/finance'
 import * as db from './lib/db'
@@ -32,6 +33,15 @@ function ReminderWatcher() {
   useEffect(() => {
     if (user) syncServerReminders(user)
   }, [user, lang])
+  // Linked bank: a quiet pull of new transactions when the app opens or
+  // comes back to the front (the server also syncs on the bank's webhook).
+  useEffect(() => {
+    if (!user) return
+    syncBanksIfDue()
+    const onVisible = () => { if (document.visibilityState === 'visible') syncBanksIfDue() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [user])
   useEffect(() => {
     if (!user) return
     checkDueReminders(user.id, context)

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Sun, Moon, MonitorSmartphone, Bell, RotateCcw, Trash2, LogOut, Mail, Info, Share2 } from 'lucide-react'
+import { Sun, Moon, MonitorSmartphone, Bell, RotateCcw, Trash2, LogOut, Mail, Info, Share2, Landmark } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import TopBar from '../components/TopBar'
 import { Card, Button, Input } from '../components/UI'
 import { useApp } from '../context/AppContext'
@@ -19,6 +20,7 @@ const FEEDBACK_EMAIL = 'a.likhachev90@gmail.com'
 const TOUR_SCREENS = ['dashboard', 'entry', 'goals', 'insights', 'lessons', 'debts', 'coach']
 
 export default function SettingsScreen() {
+  const navigate = useNavigate()
   const { user, setUser, context, theme, setTheme, lang, setLang, background, setBackground, t, signOut, updateProfile } = useApp()
   // Evening summary: on by default at 21:00, stored on the account for the server.
   const digest = { on: true, time: '21:00', ...(user?.user_metadata?.digest || {}) }
@@ -140,6 +142,11 @@ export default function SettingsScreen() {
 
         <Card className="!p-3.5">
           <CountrySelect />
+        </Card>
+
+        <Card className="!p-3.5 space-y-2.5">
+          <p className="text-xs font-bold tracking-wide text-muted uppercase flex items-center gap-1.5"><Landmark size={13} /> {t('settings.bank')}</p>
+          <Button variant="secondary" onClick={() => navigate('/bank')} type="button">{t('settings.bankBtn')}</Button>
         </Card>
 
         <Card className="!p-3.5 space-y-3">

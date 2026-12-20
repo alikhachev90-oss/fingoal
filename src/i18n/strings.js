@@ -13,6 +13,22 @@ export const LANGUAGES = [
 ]
 
 const STRINGS = {
+  'bank.title': { ru: "Банковская карта", en: "Bank card", es: "Tarjeta bancaria", fr: "Carte bancaire" },
+  'bank.subtitle': { ru: "Траты и доходы будут появляться сами", en: "Spending and income show up by themselves", es: "Gastos e ingresos aparecen solos", fr: "Dépenses et revenus arrivent tout seuls" },
+  'bank.safeTitle': { ru: "Только чтение, без доступа к деньгам", en: "Read-only — no access to your money", es: "Solo lectura, sin acceso a tu dinero", fr: "Lecture seule — aucun accès à ton argent" },
+  'bank.safeBody': { ru: "Вход происходит на стороне банка через Plaid — твой пароль мы не видим и не храним. Приложение может только читать операции и баланс: переводить деньги или платить оно не может. Отключить можно в любой момент здесь или в настройках банка.", en: "You sign in on the bank’s side through Plaid — we never see or store your password. The app can only read transactions and balances; it can’t move money or pay. Disconnect anytime here or in your bank’s settings.", es: "Inicias sesión del lado del banco a través de Plaid: nunca vemos ni guardamos tu contraseña. La app solo puede leer movimientos y saldos; no puede mover dinero ni pagar. Puedes desconectarla cuando quieras aquí o en tu banco.", fr: "Tu te connectes côté banque via Plaid — nous ne voyons ni ne stockons jamais ton mot de passe. L’app peut seulement lire les opérations et les soldes ; elle ne peut ni virer ni payer. Déconnecte quand tu veux ici ou dans ta banque." },
+  'bank.connect': { ru: "Привязать карту", en: "Link a card", es: "Vincular una tarjeta", fr: "Lier une carte" },
+  'bank.addAnother': { ru: "Привязать ещё одну", en: "Link another", es: "Vincular otra", fr: "En lier une autre" },
+  'bank.syncNow': { ru: "Обновить сейчас", en: "Refresh now", es: "Actualizar ahora", fr: "Actualiser" },
+  'bank.linked': { ru: "Готово! Операции за последние недели подтянутся в течение пары минут.", en: "Done! Recent weeks of transactions will arrive within a couple of minutes.", es: "¡Listo! Los movimientos de las últimas semanas llegarán en un par de minutos.", fr: "C’est fait ! Les opérations des dernières semaines arrivent d’ici quelques minutes." },
+  'bank.synced': { ru: "Новых операций: {n}", en: "New transactions: {n}", es: "Movimientos nuevos: {n}", fr: "Nouvelles opérations : {n}" },
+  'bank.error': { ru: "Не получилось. Попробуй ещё раз чуть позже.", en: "That didn’t work. Try again a bit later.", es: "No funcionó. Inténtalo de nuevo más tarde.", fr: "Ça n’a pas marché. Réessaie un peu plus tard." },
+  'bank.notConfigured': { ru: "Привязка банка ещё не настроена на сервере.", en: "Bank linking isn’t set up on the server yet.", es: "La vinculación bancaria aún no está configurada en el servidor.", fr: "La liaison bancaire n’est pas encore configurée sur le serveur." },
+  'bank.bank': { ru: "Банк", en: "Bank", es: "Banco", fr: "Banque" },
+  'bank.accounts': { ru: "Счетов: {n}", en: "Accounts: {n}", es: "Cuentas: {n}", fr: "Comptes : {n}" },
+  'bank.relogin': { ru: "Нужно войти в банк заново — отключи и привяжи снова", en: "Sign in to the bank again — disconnect and link it again", es: "Hay que volver a iniciar sesión: desconecta y vincula de nuevo", fr: "Reconnecte-toi à la banque — délie puis relie" },
+  'settings.bank': { ru: "Банковская карта", en: "Bank card", es: "Tarjeta bancaria", fr: "Carte bancaire" },
+  'settings.bankBtn': { ru: "Привязать карту — траты сами", en: "Link a card — automatic spending", es: "Vincular tarjeta: gastos automáticos", fr: "Lier une carte — dépenses automatiques" },
   'entry.goalAuto': { ru: 'В цель «{name}»: отложить {amt} автоматически', en: 'To “{name}”: set aside {amt} automatically', es: 'A «{name}»: apartar {amt} automáticamente', fr: 'Vers « {name} » : mettre {amt} de côté automatiquement' },
   'entry.goalAutoNote': { ru: '+{amt} ушло в цель «{name}».', en: '+{amt} went to “{name}”.', es: '+{amt} fue a «{name}».', fr: '+{amt} envoyé vers « {name} ».' },
   'waterfall.title': { ru: 'Куда идут деньги этого месяца', en: 'Where this month’s money goes', es: 'Adónde va el dinero de este mes', fr: 'Où va l’argent de ce mois' },

@@ -28,6 +28,9 @@
   "functions": {
     "api/coach.js": {
       "maxDuration": 60
+    },
+    "api/plaid/[action].js": {
+      "maxDuration": 30
     }
   }
 }
