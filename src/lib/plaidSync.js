@@ -21,6 +21,7 @@ export const exchangePublicToken = (publicToken, institutionName) => call('excha
 export const listBankItems = () => call('items').then((d) => d.items || [])
 export const removeBankItem = (itemId) => call('remove', { item_id: itemId })
 export const sandboxTestPurchase = () => call('sandbox-test')
+export const bankDebug = () => call('debug')
 export const bankBackendStatus = () => fetch('/api/plaid/status').then((r) => r.json()).catch(() => ({}))
 
 const LAST_SYNC_KEY = 'fintera_bank_last_sync'

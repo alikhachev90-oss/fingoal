@@ -4,7 +4,7 @@ import { Landmark, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import TopBar from '../components/TopBar'
 import { Card, Button, IconCircle } from '../components/UI'
 import { useApp } from '../context/AppContext'
-import { createLinkToken, exchangePublicToken, listBankItems, removeBankItem, syncBanks, markBankLinked, sandboxTestPurchase, bankBackendStatus } from '../lib/plaidSync'
+import { createLinkToken, exchangePublicToken, listBankItems, removeBankItem, syncBanks, markBankLinked, sandboxTestPurchase, bankBackendStatus, bankDebug } from '../lib/plaidSync'
 
 // Link a bank card: Plaid's own window opens, the person signs in on the
 // bank's side, and from then on transactions arrive by themselves.
@@ -17,7 +17,11 @@ export default function ConnectBankScreen() {
   const [error, setError] = useState('')
 
   const [sandbox, setSandbox] = useState(false)
-  const refresh = useCallback(() => listBankItems().then(setItems).catch(() => setItems([])), [])
+  const [debug, setDebug] = useState(null)
+  const refresh = useCallback(() => {
+    bankDebug().then(setDebug).catch((e) => setDebug({ error: e.message }))
+    return listBankItems().then(setItems).catch(() => setItems([]))
+  }, [])
   useEffect(() => { refresh() }, [refresh])
   useEffect(() => { bankBackendStatus().then((s) => setSandbox(s?.env === 'sandbox')) }, [])
 
@@ -25,10 +29,10 @@ export default function ConnectBankScreen() {
     setError('')
     setBusy(true)
     try {
-      await sandboxTestPurchase()
-      setMessage(t('bank.testSent'))
-    } catch {
-      setError(t('bank.testFailed'))
+      const r = await sandboxTestPurchase()
+      setMessage(`${t('bank.testSent')}${r?.institution ? ` (${r.institution})` : ''}`)
+    } catch (e) {
+      setError(`${t('bank.testFailed')} (${e.message})`)
       setBusy(false)
       return
     }
@@ -136,6 +140,13 @@ export default function ConnectBankScreen() {
           <Button type="button" variant="secondary" disabled={busy} onClick={testPurchase}>{t('bank.testPurchase')}</Button>
         )}
         {message && <p className="text-xs text-savings">{message}</p>}
+        {debug && (
+          <p className="text-[11px] text-muted leading-relaxed break-words">
+            {debug.error
+              ? `diag: ${debug.error}`
+              : `diag: ${debug.env} · banks ${debug.items?.length || 0} (${(debug.items || []).map((i) => `${i.institution || '?'}: ${i.status}${i.synced ? '' : ', not synced'}`).join('; ')}) · imported ${debug.imported} · push devices ${debug.push_devices}${debug.latest?.length ? ` · last: ${debug.latest.map((x) => `${x.date} ${x.amount} ${x.comment || ''}`).join(' | ')}` : ''}`}
+          </p>
+        )}
         {error && <p className="text-xs text-wants">{error}</p>}
       </div>
     </div>

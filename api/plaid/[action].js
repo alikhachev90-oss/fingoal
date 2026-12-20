@@ -90,6 +90,9 @@ export default async function handler(req, res) {
       const errors = []
       for (const item of items || []) {
         try {
+          if (process.env.PLAID_ENV !== 'production') {
+            await plaid.transactionsRefresh({ access_token: decryptToken(item.access_token_enc) }).catch(() => {})
+          }
           const fresh = await syncItem(supabase, plaid, item)
           added += fresh.length
           await notifyNewTransactions(supabase, user.id, fresh)
@@ -114,14 +117,43 @@ export default async function handler(req, res) {
     // real. Works for banks linked with the user_transactions_dynamic login.
     if (action === 'sandbox-test') {
       if (process.env.PLAID_ENV === 'production') return res.status(403).json({ error: 'sandbox_only' })
-      const { data: items } = await supabase.from('bank_items').select('*').eq('user_id', user.id).limit(1)
+      const { data: items } = await supabase.from('bank_items').select('*').eq('user_id', user.id).order('created_at', { ascending: false })
       if (!items?.length) return res.status(404).json({ error: 'no_bank' })
       const day = new Date().toISOString().slice(0, 10)
-      await plaid.sandboxTransactionsCreate({
-        access_token: decryptToken(items[0].access_token_enc),
-        transactions: [{ date_transacted: day, date_posted: day, amount: 7.45, description: 'Starbucks test', iso_currency_code: 'USD' }],
+      // Newest bank first; only banks linked with the user_transactions_dynamic
+      // test login accept made-up purchases, so try each until one does.
+      let lastErr = null
+      for (const item of items) {
+        const accessToken = decryptToken(item.access_token_enc)
+        try {
+          await plaid.sandboxTransactionsCreate({
+            access_token: accessToken,
+            transactions: [{ date_transacted: day, date_posted: day, amount: 7.45, description: 'Starbucks test', iso_currency_code: 'USD' }],
+          })
+          // Make Plaid publish it right away instead of on its own schedule.
+          await plaid.transactionsRefresh({ access_token: accessToken }).catch(() => {})
+          return res.status(200).json({ ok: true, institution: item.institution_name })
+        } catch (err) {
+          lastErr = plaidErrorInfo(err)
+        }
+      }
+      return res.status(400).json({ error: 'sandbox_test_failed', detail: lastErr })
+    }
+
+    // What the server knows about this person's bank links — for the
+    // diagnostics line on the Bank screen (no secrets).
+    if (action === 'debug') {
+      const { data: items } = await supabase.from('bank_items').select('item_id,institution_name,status,cursor,last_synced_at,accounts').eq('user_id', user.id)
+      const { count } = await supabase.from('transactions').select('id', { count: 'exact', head: true }).eq('user_id', user.id).not('external_id', 'is', null)
+      const { data: latest } = await supabase.from('transactions').select('date,amount,comment,group').eq('user_id', user.id).not('external_id', 'is', null).order('created_at', { ascending: false }).limit(3)
+      const { data: u } = await supabase.auth.admin.getUserById(user.id)
+      return res.status(200).json({
+        env: process.env.PLAID_ENV === 'production' ? 'production' : 'sandbox',
+        items: (items || []).map((i) => ({ institution: i.institution_name, status: i.status, synced: Boolean(i.cursor), last_synced_at: i.last_synced_at, accounts: Object.keys(i.accounts || {}).length })),
+        imported: count || 0,
+        latest: latest || [],
+        push_devices: (u?.user?.user_metadata?.push_subs || []).length,
       })
-      return res.status(200).json({ ok: true })
     }
 
     if (action === 'remove') {
