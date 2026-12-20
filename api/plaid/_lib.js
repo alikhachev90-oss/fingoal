@@ -114,10 +114,14 @@ export async function syncItem(supabase, plaid, item) {
       external_id: m.external_id,
     }
     if (raw.pending_transaction_id) {
-      const { data: was } = await supabase.from('transactions').update(row).eq('user_id', item.user_id).eq('external_id', raw.pending_transaction_id).select('id')
+      const { data: was, error: upErr } = await supabase.from('transactions').update(row).eq('user_id', item.user_id).eq('external_id', raw.pending_transaction_id).select('id')
+      if (upErr) throw new Error(`save_failed: ${upErr.message}`)
       if (was?.length) continue
     }
-    const { data: ins } = await supabase.from('transactions').upsert(row, { onConflict: 'user_id,external_id', ignoreDuplicates: true }).select('id')
+    const { data: ins, error: insErr } = await supabase.from('transactions').upsert(row, { onConflict: 'user_id,external_id', ignoreDuplicates: true }).select('id')
+    // A failed write must not move the cursor on, or the operation is lost:
+    // stop here, and the next sync gets the same batch again.
+    if (insErr) throw new Error(`save_failed: ${insErr.message}`)
     if (ins?.length) fresh.push({ ...row, pending: m.pending })
   }
   for (const raw of modified) {
@@ -130,6 +134,7 @@ export async function syncItem(supabase, plaid, item) {
   }
 
   await supabase.from('bank_items').update({ cursor, last_synced_at: new Date().toISOString(), status: 'ok' }).eq('item_id', item.item_id)
+  item.cursor = cursor
   // The first sync brings back weeks of history — no push for each of those.
   return firstSync ? [] : fresh
 }

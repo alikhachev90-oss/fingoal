@@ -29,9 +29,20 @@ export default function ConnectBankScreen() {
       setMessage(t('bank.testSent'))
     } catch {
       setError(t('bank.testFailed'))
-    } finally {
       setBusy(false)
+      return
     }
+    // Don't rely on Plaid's webhook alone: pull it ourselves a few times.
+    for (const wait of [15000, 30000, 45000]) {
+      await new Promise((r) => setTimeout(r, wait))
+      try {
+        const r = await syncBanks()
+        if (r.errors?.length) { setError(`${t('bank.error')} (${r.errors[0].error_code || r.errors[0].message})`); break }
+        if (r.added > 0) { setMessage(t('bank.synced', { n: r.added })); break }
+      } catch { /* try again */ }
+    }
+    await refresh()
+    setBusy(false)
   }
 
   async function start() {
@@ -69,7 +80,8 @@ export default function ConnectBankScreen() {
     setBusy(true)
     try {
       const r = await syncBanks()
-      setMessage(t('bank.synced', { n: r.added }))
+      if (r.errors?.length) setError(`${t('bank.error')} (${r.errors[0].error_code || r.errors[0].message})`)
+      else setMessage(t('bank.synced', { n: r.added }))
       await refresh()
     } catch {
       setError(t('bank.error'))
@@ -107,7 +119,7 @@ export default function ConnectBankScreen() {
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-sm truncate">{item.institution_name || t('bank.bank')}</p>
                 <p className="text-xs text-muted">
-                  {item.status === 'login_required' ? t('bank.relogin') : t('bank.accounts', { n: item.accounts })}
+                  {item.status === 'login_required' ? t('bank.relogin') : String(item.status || '').startsWith('error') ? item.status : t('bank.accounts', { n: item.accounts })}
                   {item.last_synced_at ? ` · ${new Date(item.last_synced_at).toLocaleString(lang)}` : ''}
                 </p>
               </div>

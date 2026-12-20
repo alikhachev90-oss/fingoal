@@ -30,7 +30,9 @@ const LAST_SYNC_KEY = 'fintera_bank_last_sync'
 export async function syncBanks() {
   const result = await call('sync')
   try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())) } catch { /* ignore */ }
-  if (result.added > 0) notifyChange()
+  // The server may have imported operations on its own (bank webhook) since
+  // the screens last loaded — let them reload either way.
+  notifyChange()
   return result
 }
 

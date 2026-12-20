@@ -36,7 +36,9 @@ export default async function handler(req, res) {
         await supabase.from('bank_items').update({ status: body.error.error_code === 'ITEM_LOGIN_REQUIRED' ? 'login_required' : 'error' }).eq('item_id', item.item_id)
       }
     } catch (err) {
-      console.error('plaid webhook', plaidErrorInfo(err))
+      const info = plaidErrorInfo(err)
+      await supabase.from('bank_items').update({ status: `error: ${(info.error_code || info.message || '').slice(0, 120)}` }).eq('item_id', item.item_id)
+      console.error('plaid webhook', info)
     }
     return res.status(200).json({ ok: true })
   }
@@ -85,6 +87,7 @@ export default async function handler(req, res) {
     if (action === 'sync') {
       const { data: items } = await supabase.from('bank_items').select('*').eq('user_id', user.id)
       let added = 0
+      const errors = []
       for (const item of items || []) {
         try {
           const fresh = await syncItem(supabase, plaid, item)
@@ -92,11 +95,13 @@ export default async function handler(req, res) {
           await notifyNewTransactions(supabase, user.id, fresh)
         } catch (err) {
           const info = plaidErrorInfo(err)
-          if (info.error_code === 'ITEM_LOGIN_REQUIRED') await supabase.from('bank_items').update({ status: 'login_required' }).eq('item_id', item.item_id)
+          const status = info.error_code === 'ITEM_LOGIN_REQUIRED' ? 'login_required' : `error: ${(info.error_code || info.message || '').slice(0, 120)}`
+          await supabase.from('bank_items').update({ status }).eq('item_id', item.item_id)
+          errors.push({ institution: item.institution_name, ...info })
           console.error('plaid sync', info)
         }
       }
-      return res.status(200).json({ ok: true, added })
+      return res.status(200).json({ ok: errors.length === 0, added, errors })
     }
 
     if (action === 'items') {
