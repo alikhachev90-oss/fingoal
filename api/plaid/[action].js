@@ -122,9 +122,18 @@ export default async function handler(req, res) {
     if (action === 'remove') {
       const { data: item } = await supabase.from('bank_items').select('*').eq('user_id', user.id).eq('item_id', String(body.item_id || '')).maybeSingle()
       if (!item) return res.status(404).json({ error: 'not_found' })
-      await plaid.itemRemove({ access_token: decryptToken(item.access_token_enc) }).catch(() => {})
+      const accessToken = decryptToken(item.access_token_enc)
+      await plaid.itemRemove({ access_token: accessToken }).catch(() => {})
+      // A test (sandbox) bank's operations are made up: they go with it.
+      // A real bank's history stays unless the person asks to delete it.
+      const wipe = accessToken.startsWith('access-sandbox') || body.delete_data === true
+      const accountIds = Object.values(item.accounts || {})
+      if (wipe && accountIds.length) {
+        await supabase.from('transactions').delete().eq('user_id', user.id).in('account_id', accountIds)
+        await supabase.from('accounts').delete().eq('user_id', user.id).in('id', accountIds)
+      }
       await supabase.from('bank_items').delete().eq('item_id', item.item_id)
-      return res.status(200).json({ ok: true })
+      return res.status(200).json({ ok: true, wiped: wipe })
     }
 
     return res.status(404).json({ error: 'unknown_action' })
