@@ -4,7 +4,7 @@ import { Landmark, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import TopBar from '../components/TopBar'
 import { Card, Button, IconCircle } from '../components/UI'
 import { useApp } from '../context/AppContext'
-import { createLinkToken, exchangePublicToken, listBankItems, removeBankItem, syncBanks, markBankLinked } from '../lib/plaidSync'
+import { createLinkToken, exchangePublicToken, listBankItems, removeBankItem, syncBanks, markBankLinked, sandboxTestPurchase, bankBackendStatus } from '../lib/plaidSync'
 
 // Link a bank card: Plaid's own window opens, the person signs in on the
 // bank's side, and from then on transactions arrive by themselves.
@@ -16,8 +16,23 @@ export default function ConnectBankScreen() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
+  const [sandbox, setSandbox] = useState(false)
   const refresh = useCallback(() => listBankItems().then(setItems).catch(() => setItems([])), [])
   useEffect(() => { refresh() }, [refresh])
+  useEffect(() => { bankBackendStatus().then((s) => setSandbox(s?.env === 'sandbox')) }, [])
+
+  async function testPurchase() {
+    setError('')
+    setBusy(true)
+    try {
+      await sandboxTestPurchase()
+      setMessage(t('bank.testSent'))
+    } catch {
+      setError(t('bank.testFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function start() {
     setError('')
@@ -104,6 +119,9 @@ export default function ConnectBankScreen() {
         <Button type="button" icon={Landmark} disabled={busy} onClick={start}>{(items || []).length ? t('bank.addAnother') : t('bank.connect')}</Button>
         {(items || []).length > 0 && (
           <Button type="button" variant="secondary" icon={RefreshCw} disabled={busy} onClick={syncNow}>{t('bank.syncNow')}</Button>
+        )}
+        {sandbox && (items || []).length > 0 && (
+          <Button type="button" variant="secondary" disabled={busy} onClick={testPurchase}>{t('bank.testPurchase')}</Button>
         )}
         {message && <p className="text-xs text-savings">{message}</p>}
         {error && <p className="text-xs text-wants">{error}</p>}

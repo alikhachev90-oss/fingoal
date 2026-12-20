@@ -7,6 +7,7 @@ import { getPlaid, getSupabase, authUser, plaidConfigured, encryptToken, decrypt
 //   POST /api/plaid/items       → the person's connected banks (no secrets)
 //   POST /api/plaid/remove      → disconnect a bank
 //   POST /api/plaid/webhook     → Plaid says there is something new
+//   POST /api/plaid/sandbox-test → sandbox only: add a fake purchase to test the push
 //   GET  /api/plaid/status      → is the backend configured (health check)
 const PLAID_LANGS = ['en', 'es', 'fr']
 
@@ -101,6 +102,21 @@ export default async function handler(req, res) {
     if (action === 'items') {
       const { data: items } = await supabase.from('bank_items').select('item_id,institution_name,status,last_synced_at,created_at,accounts').eq('user_id', user.id)
       return res.status(200).json({ items: (items || []).map((i) => ({ ...i, accounts: Object.keys(i.accounts || {}).length })) })
+    }
+
+    // Sandbox only: Plaid adds a made-up purchase to the linked test bank and
+    // then sends its webhook, so the per-transaction push can be tried for
+    // real. Works for banks linked with the user_transactions_dynamic login.
+    if (action === 'sandbox-test') {
+      if (process.env.PLAID_ENV === 'production') return res.status(403).json({ error: 'sandbox_only' })
+      const { data: items } = await supabase.from('bank_items').select('*').eq('user_id', user.id).limit(1)
+      if (!items?.length) return res.status(404).json({ error: 'no_bank' })
+      const day = new Date().toISOString().slice(0, 10)
+      await plaid.sandboxTransactionsCreate({
+        access_token: decryptToken(items[0].access_token_enc),
+        transactions: [{ date_transacted: day, date_posted: day, amount: 7.45, description: 'Starbucks test', iso_currency_code: 'USD' }],
+      })
+      return res.status(200).json({ ok: true })
     }
 
     if (action === 'remove') {

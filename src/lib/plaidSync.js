@@ -20,6 +20,8 @@ export const createLinkToken = (lang) => call('link-token', { lang }).then((d) =
 export const exchangePublicToken = (publicToken, institutionName) => call('exchange', { public_token: publicToken, institution_name: institutionName })
 export const listBankItems = () => call('items').then((d) => d.items || [])
 export const removeBankItem = (itemId) => call('remove', { item_id: itemId })
+export const sandboxTestPurchase = () => call('sandbox-test')
+export const bankBackendStatus = () => fetch('/api/plaid/status').then((r) => r.json()).catch(() => ({}))
 
 const LAST_SYNC_KEY = 'fintera_bank_last_sync'
 

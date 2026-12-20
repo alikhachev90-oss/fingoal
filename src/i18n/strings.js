@@ -13,6 +13,9 @@ export const LANGUAGES = [
 ]
 
 const STRINGS = {
+  'bank.testPurchase': { ru: "Тестовая трата (режим Sandbox)", en: "Test purchase (Sandbox mode)", es: "Compra de prueba (modo Sandbox)", fr: "Achat test (mode Sandbox)" },
+  'bank.testSent': { ru: "Тестовая трата $7.45 отправлена в банк. Пуш придёт через 1–2 минуты.", en: "A $7.45 test purchase was sent to the bank. The push arrives in 1–2 minutes.", es: "Se envió una compra de prueba de $7.45. La notificación llega en 1–2 minutos.", fr: "Un achat test de 7,45 $ a été envoyé. La notification arrive d’ici 1 à 2 minutes." },
+  'bank.testFailed': { ru: "Не вышло. Тестовые траты работают, если банк привязан с логином user_transactions_dynamic.", en: "That didn’t work. Test purchases need the bank linked with the login user_transactions_dynamic.", es: "No funcionó. Las compras de prueba requieren vincular el banco con el usuario user_transactions_dynamic.", fr: "Ça n’a pas marché. Il faut lier la banque avec l’identifiant user_transactions_dynamic." },
   'bank.title': { ru: "Банковская карта", en: "Bank card", es: "Tarjeta bancaria", fr: "Carte bancaire" },
   'bank.subtitle': { ru: "Траты и доходы будут появляться сами", en: "Spending and income show up by themselves", es: "Gastos e ingresos aparecen solos", fr: "Dépenses et revenus arrivent tout seuls" },
   'bank.safeTitle': { ru: "Только чтение, без доступа к деньгам", en: "Read-only — no access to your money", es: "Solo lectura, sin acceso a tu dinero", fr: "Lecture seule — aucun accès à ton argent" },
