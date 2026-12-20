@@ -140,7 +140,7 @@ export async function syncItem(supabase, plaid, item) {
 }
 
 // ------------------------------------------------------------ push
-function localDay(tz) {
+export function localDay(tz) {
   try {
     return new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
   } catch {
@@ -151,11 +151,14 @@ function localDay(tz) {
 // A push for each new charge or income, with what's left of today's limit —
 // the same math as "Safe to spend today" on the home screen.
 export async function notifyNewTransactions(supabase, userId, rows) {
-  if (!rows.length || !process.env.PUSH_VAPID_PRIVATE_KEY) return 0
+  if (!rows.length) return 0
   const { data: u } = await supabase.auth.admin.getUserById(userId)
   const meta = u?.user?.user_metadata || {}
   const subs = Array.isArray(meta.push_subs) ? meta.push_subs : []
-  if (!subs.length) return 0
+  if (!subs.length || !process.env.PUSH_VAPID_PRIVATE_KEY) {
+    await supabase.auth.admin.updateUserById(userId, { user_metadata: { ...meta, last_tx_push: { at: new Date().toISOString(), rows: rows.length, devices: subs.length, sent: 0, error: subs.length ? 'no_vapid_key' : 'no_devices' } } })
+    return 0
+  }
   const lang = meta.lang || 'ru'
   const currency = meta.currency || 'USD'
   const money = (n) => formatMoney(n, currency, lang, { decimals: true })
@@ -187,6 +190,7 @@ export async function notifyNewTransactions(supabase, userId, rows) {
 
   webpush.setVapidDetails('mailto:a.likhachev90@gmail.com', process.env.VITE_VAPID_PUBLIC_KEY, process.env.PUSH_VAPID_PRIVATE_KEY)
   let sent = 0
+  let lastError = null
   const dead = new Set()
   for (const r of rows.slice(-5)) {
     const isIncome = r.group === 'income'
@@ -204,9 +208,17 @@ export async function notifyNewTransactions(supabase, userId, rows) {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 3600, urgency: 'high' })
         sent += 1
       } catch (err) {
+        lastError = `${err.statusCode || ''} ${String(err.body || err.message || '').slice(0, 80)}`.trim()
         if (err.statusCode === 404 || err.statusCode === 410) dead.add(s.endpoint)
       }
     }))
+  }
+  // Keep the outcome on the account so the Bank screen's diagnostics can show it.
+  const outcome = { at: new Date().toISOString(), rows: rows.length, devices: subs.length, sent, dead: dead.size, error: lastError }
+  {
+    const { data: again } = await supabase.auth.admin.getUserById(userId)
+    const latest = again?.user?.user_metadata || meta
+    await supabase.auth.admin.updateUserById(userId, { user_metadata: { ...latest, last_tx_push: outcome } })
   }
   if (dead.size) {
     const { data: again } = await supabase.auth.admin.getUserById(userId)

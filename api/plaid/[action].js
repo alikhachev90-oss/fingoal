@@ -1,4 +1,4 @@
-import { getPlaid, getSupabase, authUser, plaidConfigured, encryptToken, decryptToken, ensureAppAccounts, syncItem, notifyNewTransactions, plaidErrorInfo } from './_lib.js'
+import { getPlaid, getSupabase, authUser, plaidConfigured, encryptToken, decryptToken, ensureAppAccounts, syncItem, notifyNewTransactions, plaidErrorInfo, localDay } from './_lib.js'
 
 // One function for all bank-linking calls (keeps the Vercel function count low):
 //   POST /api/plaid/link-token  → token to open Plaid Link on the phone
@@ -119,7 +119,8 @@ export default async function handler(req, res) {
       if (process.env.PLAID_ENV === 'production') return res.status(403).json({ error: 'sandbox_only' })
       const { data: items } = await supabase.from('bank_items').select('*').eq('user_id', user.id).order('created_at', { ascending: false })
       if (!items?.length) return res.status(404).json({ error: 'no_bank' })
-      const day = new Date().toISOString().slice(0, 10)
+      // The person's own date (a US evening is already tomorrow in UTC).
+      const day = localDay(user.user_metadata?.tz)
       // Newest bank first; only banks linked with the user_transactions_dynamic
       // test login accept made-up purchases, so try each until one does.
       let lastErr = null
@@ -153,6 +154,7 @@ export default async function handler(req, res) {
         imported: count || 0,
         latest: latest || [],
         push_devices: (u?.user?.user_metadata?.push_subs || []).length,
+        last_push: u?.user?.user_metadata?.last_tx_push || null,
       })
     }
 

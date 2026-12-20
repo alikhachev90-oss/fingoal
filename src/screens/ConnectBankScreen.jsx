@@ -144,7 +144,7 @@ export default function ConnectBankScreen() {
           <p className="text-[11px] text-muted leading-relaxed break-words">
             {debug.error
               ? `diag: ${debug.error}`
-              : `diag: ${debug.env} · banks ${debug.items?.length || 0} (${(debug.items || []).map((i) => `${i.institution || '?'}: ${i.status}${i.synced ? '' : ', not synced'}`).join('; ')}) · imported ${debug.imported} · push devices ${debug.push_devices}${debug.latest?.length ? ` · last: ${debug.latest.map((x) => `${x.date} ${x.amount} ${x.comment || ''}`).join(' | ')}` : ''}`}
+              : `diag: ${debug.env} · banks ${debug.items?.length || 0} (${(debug.items || []).map((i) => `${i.institution || '?'}: ${i.status}${i.synced ? '' : ', not synced'}`).join('; ')}) · imported ${debug.imported} · push devices ${debug.push_devices}${debug.last_push ? ` · last push ${new Date(debug.last_push.at).toLocaleTimeString(lang)}: sent ${debug.last_push.sent}/${debug.last_push.devices}${debug.last_push.error ? ` (${debug.last_push.error})` : ''}` : ' · no push yet'}${debug.latest?.length ? ` · last: ${debug.latest.map((x) => `${x.date} ${x.amount} ${x.comment || ''}`).join(' | ')}` : ''}`}
           </p>
         )}
         {error && <p className="text-xs text-wants">{error}</p>}
