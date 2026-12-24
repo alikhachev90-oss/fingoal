@@ -118,7 +118,7 @@ export default function DashboardScreen() {
   const freePerDay = freeNow / daysRemaining
 
   const reviewCount = transactions.filter((x) => x.needs_review).length
-  const recent = transactions.filter((x) => !x.is_payment && x.group !== 'transfer').slice(0, 5)
+  const recent = transactions.filter((x) => !x.is_payment && x.group !== 'transfer' && x.group !== 'savings').slice(0, 5)
   const name = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email?.split('@')[0] || ''
   const when = (n) => (n < 0 ? t('billsx.overdue', { n: -n }) : n === 0 ? t('billsx.today') : n === 1 ? t('billsx.tomorrow') : t('billsx.inDays', { n }))
   const upcomingTotal = dated.filter((x) => x.daysLeft <= 31).reduce((s, x) => s + x.amount, 0) + undated.reduce((s, x) => s + x.amount, 0)
