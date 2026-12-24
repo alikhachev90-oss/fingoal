@@ -96,8 +96,9 @@ export function mapPlaidTransaction(tx) {
       return { ...base, amount: -tx.amount, group: 'income', category_key: key }
     }
     if (pfc.primary === 'TRANSFER_IN') return { ...base, amount: -tx.amount, group: 'income', category_key: 'transfer' }
-    if (pfc.detailed && pfc.detailed.includes('REFUND')) return { ...base, amount: -tx.amount, group: 'income', category_key: 'refund' }
-    return null
+    // Anything else coming back (a store refund, a reversed fee) arrives
+    // under the original purchase's category — count it as a refund.
+    return { ...base, amount: -tx.amount, group: 'income', category_key: 'refund' }
   }
   if (pfc.primary === 'TRANSFER_IN') return null
   const mapped = DETAILED_MAP[pfc.detailed] || PRIMARY_MAP[pfc.primary] || { group: 'wants', key: 'other' }

@@ -27,6 +27,8 @@ const STRINGS = {
   'bank.synced': { ru: "Новых операций: {n}", en: "New transactions: {n}", es: "Movimientos nuevos: {n}", fr: "Nouvelles opérations : {n}" },
   'bank.error': { ru: "Не получилось. Попробуй ещё раз чуть позже.", en: "That didn’t work. Try again a bit later.", es: "No funcionó. Inténtalo de nuevo más tarde.", fr: "Ça n’a pas marché. Réessaie un peu plus tard." },
   'bank.notConfigured': { ru: "Привязка банка ещё не настроена на сервере.", en: "Bank linking isn’t set up on the server yet.", es: "La vinculación bancaria aún no está configurada en el servidor.", fr: "La liaison bancaire n’est pas encore configurée sur le serveur." },
+  'bank.removeConfirm': { ru: "Отключить {bank}? Новые операции перестанут приходить. Уже загруженные останутся.", en: "Disconnect {bank}? New transactions will stop arriving. Ones already imported stay.", es: "¿Desconectar {bank}? Dejarán de llegar movimientos nuevos. Los ya importados se quedan.", fr: "Délier {bank} ? Les nouvelles opérations n’arriveront plus. Celles déjà importées restent." },
+  'bank.remove': { ru: "Отключить", en: "Disconnect", es: "Desconectar", fr: "Délier" },
   'bank.bank': { ru: "Банк", en: "Bank", es: "Banco", fr: "Banque" },
   'bank.accounts': { ru: "Счетов: {n}", en: "Accounts: {n}", es: "Cuentas: {n}", fr: "Comptes : {n}" },
   'bank.relogin': { ru: "Нужно войти в банк заново — отключи и привяжи снова", en: "Sign in to the bank again — disconnect and link it again", es: "Hay que volver a iniciar sesión: desconecta y vincula de nuevo", fr: "Reconnecte-toi à la banque — délie puis relie" },

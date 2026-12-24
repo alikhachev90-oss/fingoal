@@ -29,6 +29,18 @@ async function check({ reloadNow }) {
 
 export function installAppUpdate() {
   if (import.meta.env.DEV) return
+  // A screen that loads on first visit may still point at the previous
+  // build's file, which is gone after a deploy: reload onto the new build
+  // (once a minute at most, so a real outage can't loop).
+  window.addEventListener('vite:preloadError', (e) => {
+    try {
+      const last = Number(sessionStorage.getItem('fintera_chunk_reload') || 0)
+      if (Date.now() - last < 60000) return
+      sessionStorage.setItem('fintera_chunk_reload', String(Date.now()))
+    } catch { /* ignore */ }
+    e.preventDefault()
+    window.location.reload()
+  })
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return
     if (pending) return window.location.reload()

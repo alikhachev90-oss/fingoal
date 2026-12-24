@@ -55,6 +55,17 @@ export function decryptToken(blob) {
   return Buffer.concat([decipher.update(Buffer.from(enc, 'base64')), decipher.final()]).toString('utf8')
 }
 
+// A bank linked while the app ran in Sandbox can't be used once it runs in
+// Production (and the other way round): its token belongs to the other world.
+export function tokenEnvMismatch(blob) {
+  try {
+    const isSandboxToken = decryptToken(blob).startsWith('access-sandbox')
+    return isSandboxToken !== (process.env.PLAID_ENV !== 'production')
+  } catch {
+    return true
+  }
+}
+
 // Plaid errors carry a body; log the code, never the access token.
 export function plaidErrorInfo(err) {
   const d = err?.response?.data
@@ -87,13 +98,27 @@ export async function syncItem(supabase, plaid, item) {
   const added = []
   const modified = []
   const removed = []
-  for (let guard = 0; guard < 40; guard++) {
-    const { data } = await plaid.transactionsSync({ access_token: accessToken, cursor, count: 250 })
-    added.push(...data.added)
-    modified.push(...data.modified)
-    removed.push(...data.removed)
-    cursor = data.next_cursor
-    if (!data.has_more) break
+  // If the bank's data changes mid-way, Plaid asks to start the whole
+  // pagination over from the cursor we began with.
+  const startCursor = cursor
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      for (let guard = 0; guard < 40; guard++) {
+        const { data } = await plaid.transactionsSync({ access_token: accessToken, cursor, count: 250 })
+        added.push(...data.added)
+        modified.push(...data.modified)
+        removed.push(...data.removed)
+        cursor = data.next_cursor
+        if (!data.has_more) break
+      }
+      break
+    } catch (err) {
+      if (err?.response?.data?.error_code !== 'TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION' || attempt === 2) throw err
+      added.length = 0
+      modified.length = 0
+      removed.length = 0
+      cursor = startCursor
+    }
   }
 
   const accounts = item.accounts || {}
@@ -127,7 +152,7 @@ export async function syncItem(supabase, plaid, item) {
   for (const raw of modified) {
     const m = mapPlaidTransaction(raw)
     if (!m) continue
-    await supabase.from('transactions').update({ amount: m.amount, date: m.date, comment: m.comment }).eq('user_id', item.user_id).eq('external_id', raw.transaction_id)
+    await supabase.from('transactions').update({ amount: m.amount, date: m.date, comment: m.comment, group: m.group, category_key: m.category_key, sub: m.sub }).eq('user_id', item.user_id).eq('external_id', raw.transaction_id)
   }
   for (const r of removed) {
     await supabase.from('transactions').delete().eq('user_id', item.user_id).eq('external_id', r.transaction_id)
@@ -150,10 +175,16 @@ export function localDay(tz) {
 
 // A push for each new charge or income, with what's left of today's limit —
 // the same math as "Safe to spend today" on the home screen.
-export async function notifyNewTransactions(supabase, userId, rows) {
-  if (!rows.length) return 0
+export async function notifyNewTransactions(supabase, userId, allRows) {
+  if (!allRows.length) return 0
   const { data: u } = await supabase.auth.admin.getUserById(userId)
   const meta = u?.user?.user_metadata || {}
+  // Plaid delivers weeks of history in a later batch after linking; a push
+  // is only for something that just happened, not for last month's coffee.
+  const [cy, cm, cd] = localDay(meta.tz).split('-').map(Number)
+  const cutoff = new Date(Date.UTC(cy, cm - 1, cd - 3)).toISOString().slice(0, 10)
+  const rows = allRows.filter((r) => String(r.date) >= cutoff)
+  if (!rows.length) return 0
   const subs = Array.isArray(meta.push_subs) ? meta.push_subs : []
   if (!subs.length || !process.env.PUSH_VAPID_PRIVATE_KEY) {
     await supabase.auth.admin.updateUserById(userId, { user_metadata: { ...meta, last_tx_push: { at: new Date().toISOString(), rows: rows.length, devices: subs.length, sent: 0, error: subs.length ? 'no_vapid_key' : 'no_devices' } } })

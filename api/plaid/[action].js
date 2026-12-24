@@ -1,4 +1,11 @@
-import { getPlaid, getSupabase, authUser, plaidConfigured, encryptToken, decryptToken, ensureAppAccounts, syncItem, notifyNewTransactions, plaidErrorInfo, localDay } from './_lib.js'
+import { getPlaid, getSupabase, authUser, plaidConfigured, encryptToken, decryptToken, ensureAppAccounts, syncItem, notifyNewTransactions, plaidErrorInfo, localDay, tokenEnvMismatch } from './_lib.js'
+
+const STALE_ENV_STATUS = 'error: test bank from another mode — remove it and link again'
+
+function parseBody(req) {
+  if (typeof req.body !== 'string') return req.body || {}
+  try { return JSON.parse(req.body || '{}') } catch { return {} }
+}
 
 // One function for all bank-linking calls (keeps the Vercel function count low):
 //   POST /api/plaid/link-token  → token to open Plaid Link on the phone
@@ -25,9 +32,9 @@ export default async function handler(req, res) {
   // Webhooks are not trusted beyond the item id: all they can do is make us
   // fetch from Plaid with our own token, which is harmless.
   if (action === 'webhook') {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {}
+    const body = parseBody(req)
     const { data: item } = await supabase.from('bank_items').select('*').eq('item_id', String(body.item_id || '')).maybeSingle()
-    if (!item) return res.status(200).json({ ok: true, ignored: true })
+    if (!item || tokenEnvMismatch(item.access_token_enc)) return res.status(200).json({ ok: true, ignored: true })
     try {
       if (body.webhook_type === 'TRANSACTIONS') {
         const fresh = await syncItem(supabase, plaid, item)
@@ -45,7 +52,7 @@ export default async function handler(req, res) {
 
   const user = await authUser(req, supabase)
   if (!user) return res.status(401).json({ error: 'unauthorized' })
-  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {}
+  const body = parseBody(req)
 
   try {
     if (action === 'link-token') {
@@ -89,6 +96,12 @@ export default async function handler(req, res) {
       let added = 0
       const errors = []
       for (const item of items || []) {
+        if (tokenEnvMismatch(item.access_token_enc)) {
+          // Don't call Plaid with it (that's an error every time) — just
+          // tell the person to remove it.
+          if (item.status !== STALE_ENV_STATUS) await supabase.from('bank_items').update({ status: STALE_ENV_STATUS }).eq('item_id', item.item_id)
+          continue
+        }
         try {
           if (process.env.PLAID_ENV !== 'production') {
             await plaid.transactionsRefresh({ access_token: decryptToken(item.access_token_enc) }).catch(() => {})
@@ -125,6 +138,7 @@ export default async function handler(req, res) {
       // test login accept made-up purchases, so try each until one does.
       let lastErr = null
       for (const item of items) {
+        if (tokenEnvMismatch(item.access_token_enc)) continue
         const accessToken = decryptToken(item.access_token_enc)
         try {
           await plaid.sandboxTransactionsCreate({

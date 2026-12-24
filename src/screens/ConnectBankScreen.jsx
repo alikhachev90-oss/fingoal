@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { usePlaidLink } from 'react-plaid-link'
 import { Landmark, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import TopBar from '../components/TopBar'
+import ConfirmDialog from '../components/ConfirmDialog'
 import { Card, Button, IconCircle } from '../components/UI'
 import { useApp } from '../context/AppContext'
 import { createLinkToken, exchangePublicToken, listBankItems, removeBankItem, syncBanks, markBankLinked, sandboxTestPurchase, bankBackendStatus, bankDebug } from '../lib/plaidSync'
@@ -17,6 +18,7 @@ export default function ConnectBankScreen() {
   const [error, setError] = useState('')
 
   const [sandbox, setSandbox] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(null)
   const [debug, setDebug] = useState(null)
   const refresh = useCallback(() => {
     bankDebug().then(setDebug).catch((e) => setDebug({ error: e.message }))
@@ -56,7 +58,7 @@ export default function ConnectBankScreen() {
     try {
       setLinkToken(await createLinkToken(lang))
     } catch (e) {
-      setError(e.message === 'plaid_not_configured' ? t('bank.notConfigured') : t('bank.error'))
+      setError(e.message === 'plaid_not_configured' ? t('bank.notConfigured') : `${t('bank.error')} (${e.message})`)
       setBusy(false)
     }
   }
@@ -67,8 +69,8 @@ export default function ConnectBankScreen() {
       markBankLinked()
       setMessage(t('bank.linked'))
       await refresh()
-    } catch {
-      setError(t('bank.error'))
+    } catch (e) {
+      setError(`${t('bank.error')} (${e.message})`)
     } finally {
       setBusy(false)
       setLinkToken(null)
@@ -95,12 +97,16 @@ export default function ConnectBankScreen() {
   }
 
   async function remove(item) {
+    setError('')
     setBusy(true)
     try {
       await removeBankItem(item.item_id)
       await refresh()
+    } catch (e) {
+      setError(`${t('bank.error')} (${e.message})`)
     } finally {
       setBusy(false)
+      setConfirmRemove(null)
     }
   }
 
@@ -127,7 +133,7 @@ export default function ConnectBankScreen() {
                   {item.last_synced_at ? ` · ${new Date(item.last_synced_at).toLocaleString(lang)}` : ''}
                 </p>
               </div>
-              <button type="button" onClick={() => remove(item)} disabled={busy} aria-label={t('common.delete')} className="text-muted p-2"><Trash2 size={16} /></button>
+              <button type="button" onClick={() => setConfirmRemove(item)} disabled={busy} aria-label={t('common.delete')} className="text-muted p-2"><Trash2 size={16} /></button>
             </div>
           </Card>
         ))}
@@ -149,6 +155,15 @@ export default function ConnectBankScreen() {
         )}
         {error && <p className="text-xs text-wants">{error}</p>}
       </div>
+      {confirmRemove && (
+        <ConfirmDialog
+          message={t('bank.removeConfirm', { bank: confirmRemove.institution_name || t('bank.bank') })}
+          confirmLabel={t('bank.remove')}
+          busy={busy}
+          onConfirm={() => remove(confirmRemove)}
+          onCancel={() => setConfirmRemove(null)}
+        />
+      )}
     </div>
   )
 }

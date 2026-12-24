@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AppProvider, useApp } from './context/AppContext'
 import { getBackground } from './lib/backgrounds'
@@ -10,14 +10,16 @@ import { computeGoalPlan, deriveMonthlyIncome } from './lib/finance'
 import * as db from './lib/db'
 import AuthScreen from './screens/AuthScreen'
 import OnboardingScreen from './screens/OnboardingScreen'
-import TaxEstimateScreen from './screens/TaxEstimateScreen'
-import ReportScreen from './screens/ReportScreen'
-import ConnectBankScreen from './screens/ConnectBankScreen'
-import AccountsScreen from './screens/AccountsScreen'
-import SettingsScreen from './screens/SettingsScreen'
-import DebtsScreen from './screens/DebtsScreen'
-import EarnScreen from './screens/EarnScreen'
-import CoachScreen from './screens/CoachScreen'
+// Screens reached from a menu load on first visit, so opening the app only
+// downloads what the main tabs need.
+const TaxEstimateScreen = lazy(() => import('./screens/TaxEstimateScreen'))
+const ReportScreen = lazy(() => import('./screens/ReportScreen'))
+const ConnectBankScreen = lazy(() => import('./screens/ConnectBankScreen'))
+const AccountsScreen = lazy(() => import('./screens/AccountsScreen'))
+const SettingsScreen = lazy(() => import('./screens/SettingsScreen'))
+const DebtsScreen = lazy(() => import('./screens/DebtsScreen'))
+const EarnScreen = lazy(() => import('./screens/EarnScreen'))
+const CoachScreen = lazy(() => import('./screens/CoachScreen'))
 import FeedbackButton from './components/FeedbackButton'
 import TabPager from './components/TabPager'
 import BottomNav from './components/BottomNav'
@@ -96,12 +98,18 @@ function RequireAuth({ children }) {
   return children
 }
 
+function RouteLoading() {
+  const { t } = useApp()
+  return <div className="min-h-[100svh] flex items-center justify-center text-muted">{t('common.loading')}</div>
+}
+
 function Shell() {
   return (
     <>
     <ReminderWatcher />
     <GoalReminderWatcher />
     <FeedbackButton />
+    <Suspense fallback={<RouteLoading />}>
     <Routes>
       <Route path="/auth" element={<AuthScreen />} />
       <Route path="/onboarding" element={<RequireAuth><OnboardingScreen /></RequireAuth>} />
@@ -118,6 +126,7 @@ function Shell() {
       <Route path="/coach" element={<RequireAuth><CoachScreen /></RequireAuth>} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>
+    </Suspense>
     {/* One bar for the whole app: it outlives route changes, so it can
         glide away when you go deeper and glide back when you return. */}
     <BottomNav />
