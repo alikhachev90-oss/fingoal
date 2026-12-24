@@ -97,7 +97,14 @@ export default function BillsScreen() {
               <Bell size={12} />
               {(bill.lead_days || []).length ? (bill.lead_days || []).map((d) => t(`billsx.lead${d}`)).join(' · ') + ` · ${bill.remind_time || '10:00'}` : t('billsx.noReminders')}
             </p>
-            <Button type="button" variant="secondary" icon={Check} onClick={() => markPaid(bill)}>{t('billsx.paid')}</Button>
+            {bill.paid_for && bill.paid_for >= today.slice(0, 7) && daysLeft > 0 ? (
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-savings font-medium flex items-center gap-1.5"><Check size={14} /> {t('billsx.paidDone')}</span>
+                <button type="button" className="text-muted py-2" onClick={() => db.saveBill(user.id, context, { id: bill.id, paid_for: null }).catch((err) => setError(err.message))}>{t('billsx.undo')}</button>
+              </div>
+            ) : (
+              <Button type="button" variant="secondary" icon={Check} onClick={() => markPaid(bill)}>{t('billsx.paid')}</Button>
+            )}
           </Card>
         ))}
 

@@ -56,6 +56,8 @@ const STRINGS = {
   'billsx.tomorrow': { ru: "Завтра день оплаты", en: "Due tomorrow", es: "Vence mañana", fr: "À payer demain" },
   'billsx.inDays': { ru: "Через {n} дн.", en: "In {n} days", es: "En {n} días", fr: "Dans {n} j" },
   'billsx.paid': { ru: "Оплачено в этом месяце", en: "Paid this month", es: "Pagado este mes", fr: "Payé ce mois-ci" },
+  'billsx.paidDone': { ru: "Оплачено", en: "Paid", es: "Pagado", fr: "Payé" },
+  'billsx.undo': { ru: "Отменить", en: "Undo", es: "Deshacer", fr: "Annuler" },
   'billsx.noReminders': { ru: "Без напоминаний", en: "No reminders", es: "Sin recordatorios", fr: "Sans rappel" },
   'billsx.lead7': { ru: "За неделю", en: "A week before", es: "Una semana antes", fr: "Une semaine avant" },
   'billsx.lead3': { ru: "За 3 дня", en: "3 days before", es: "3 días antes", fr: "3 jours avant" },
