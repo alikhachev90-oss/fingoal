@@ -100,7 +100,9 @@ export function mapPlaidTransaction(tx) {
   if (tx.amount < 0) {
     // Money in: pay, a refund, money from someone. Other inflows are skipped.
     if (pfc.primary === 'INCOME') {
-      const key = pfc.detailed === 'INCOME_WAGES' || pfc.detailed === 'INCOME_SALARY' ? 'salary' : 'other'
+      const key = pfc.detailed === 'INCOME_WAGES' || pfc.detailed === 'INCOME_SALARY'
+        ? 'salary'
+        : ['INCOME_DIVIDENDS', 'INCOME_INTEREST_EARNED', 'INCOME_RENTAL'].includes(pfc.detailed) ? 'passive' : 'other'
       return { ...base, amount: -tx.amount, group: 'income', category_key: key }
     }
     if (pfc.primary === 'TRANSFER_IN' || peer) return { ...base, amount: -tx.amount, group: 'income', category_key: 'transfer' }

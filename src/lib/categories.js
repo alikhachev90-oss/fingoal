@@ -100,6 +100,8 @@ export const CATEGORY_TREE = {
     { key: 'transfer', label: { ru: 'Перевод от кого-то', en: 'Money from someone', es: "Dinero de alguien", fr: "Argent reçu" }, subs: [] },
     { key: 'gift', label: { ru: 'Подарили деньги', en: 'Money as a gift', es: "Dinero de regalo", fr: "Argent offert" }, subs: [] },
     { key: 'refund', label: { ru: 'Возврат/кэшбек', en: 'Refund/cashback', es: "Reembolso", fr: "Remboursement" }, subs: [] },
+    // Money your money earned — the number the whole Formula climbs toward.
+    { key: 'passive', label: { ru: 'Пассивный доход (проценты, дивиденды, аренда)', en: 'Passive income (interest, dividends, rent)', es: 'Ingreso pasivo (intereses, dividendos, alquiler)', fr: 'Revenu passif (intérêts, dividendes, loyers)' }, subs: [] },
     { key: 'other', label: { ru: 'Другое', en: 'Other', es: "Otros", fr: "Autres" }, subs: [] },
   ],
 }

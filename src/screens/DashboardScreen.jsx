@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Wallet, ArrowRight, Settings, HelpCircle, ClipboardList, Plus } from 'lucide-react'
 import { Card, Button, IconCircle, EmptyState } from '../components/UI'
 import Fold from '../components/Fold'
+import FormulaCard from '../components/FormulaCard'
 import { TxRow, EditLine } from '../components/SpendingCalendar'
 import { useApp } from '../context/AppContext'
 import * as db from '../lib/db'
@@ -159,6 +160,8 @@ export default function DashboardScreen() {
             {balanceAt ? ` · ${t('free.asOf', { time: new Date(balanceAt).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) })}` : ''}
           </p>
         </Card>
+
+        <FormulaCard transactions={transactions} settings={settings} debts={debts} />
 
         <Fold id="home_upcoming" title={t('home.upcoming')} right={upcomingTotal > 0 ? fmt(upcomingTotal) : ''}>
           {!dated.length && !undated.length ? (

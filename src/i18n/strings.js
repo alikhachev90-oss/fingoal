@@ -482,9 +482,11 @@ const STRINGS = {
   'entry.change': { ru: 'Изменить', en: 'Change', es: 'Cambiar', fr: 'Modifier' },
   'entry.pickSub': { ru: 'Что именно? (наведите на ⓘ, если не уверены)', en: 'What kind exactly? (tap ⓘ if unsure)', es: '¿Qué tipo exactamente? (toca ⓘ si no estás seguro)', fr: "Quel type exactement ? (touchez ⓘ en cas de doute)" },
   'entry.noSub': { ru: 'Без подкатегории', en: 'No subcategory', es: 'Sin subcategoría', fr: 'Sans sous-catégorie' },
-  'entry.wantsImpactPrefix': { ru: '💸 Эта трата = ', en: '💸 This expense = ', es: '💸 Este gasto = ', fr: '💸 Cette dépense = ' },
+  'settings.exportCsv': { ru: 'Скачать мои операции (CSV)', en: 'Download my transactions (CSV)', es: 'Descargar mis movimientos (CSV)', fr: 'Télécharger mes opérations (CSV)' },
+  'entry.freedomNote': { ru: '+{days} {word} свободы 🎉', en: '+{days} days of freedom 🎉', es: '+{days} días de libertad 🎉', fr: '+{days} jours de liberté 🎉' },
+  'entry.wantsImpactPrefix': { ru: 'Для справки: это примерно ', en: 'For reference: that’s about ', es: 'Como referencia: son unos ', fr: 'Pour info : c’est environ ' },
   'entry.wantsImpactBold': { ru: '+{days} дн.', en: '+{days} days', es: '+{days} días', fr: '+{days} jours' },
-  'entry.wantsImpactSuffix': { ru: ' до цели «{name}»', en: ' to your goal "{name}"', es: ' a tu meta "{name}"', fr: ' vers votre objectif « {name} »' },
+  'entry.wantsImpactSuffix': { ru: ' к сроку цели «{name}». Решать тебе — радость тоже важна.', en: ' on your goal "{name}". Your call — joy matters too.', es: ' en tu meta "{name}". Tú decides — el disfrute también importa.', fr: ' sur votre objectif « {name} ». À vous de voir — le plaisir compte aussi.' },
   'entry.milestoneToast': { ru: '🎉 Цель «{name}» пройдена на {pct}%!', en: '🎉 Goal "{name}" reached {pct}%!', es: '🎉 ¡La meta "{name}" alcanzó el {pct}%!', fr: '🎉 Objectif « {name} » atteint à {pct} % !' },
 
   'insights.title': { ru: 'Инсайты', en: 'Insights', es: 'Ideas', fr: 'Analyses' },

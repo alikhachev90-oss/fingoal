@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Sun, Moon, MonitorSmartphone, Bell, RotateCcw, Trash2, LogOut, Mail, Info, Share2, Landmark } from 'lucide-react'
+import { Sun, Moon, MonitorSmartphone, Bell, RotateCcw, Trash2, LogOut, Mail, Info, Share2, Landmark, Download } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import TopBar from '../components/TopBar'
 import { Card, Button, Input } from '../components/UI'
@@ -113,6 +113,25 @@ export default function SettingsScreen() {
     const subject = encodeURIComponent(t('feedback.subject'))
     const body = encodeURIComponent(`\n\n---\n${t('feedback.metaUser')}: ${user?.email}\n${t('feedback.metaContext')}: ${context}\n${t('feedback.metaLang')}: ${lang}`)
     window.location.href = `mailto:${FEEDBACK_EMAIL}?subject=${subject}&body=${body}`
+  }
+
+  // Your data is yours: one tap gives every transaction as a CSV any
+  // spreadsheet opens. Losing years of history is a top reason people
+  // abandon money apps.
+  async function exportCsv() {
+    const rows = await db.listTransactions(user.id, context).catch(() => [])
+    const cols = ['date', 'amount', 'group', 'category_key', 'sub', 'comment', 'account_id']
+    const esc = (v) => {
+      const str = v == null ? '' : String(v)
+      return /[",\n;]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str
+    }
+    const csv = [cols.join(','), ...(rows || []).map((r) => cols.map((c) => esc(r[c])).join(','))].join('\n')
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `fingoal-${context}-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   async function resetAllData() {
@@ -304,6 +323,9 @@ export default function SettingsScreen() {
           {/* Telling a cloud-synced user their finances never leave the browser
               is simply untrue — say which one it actually is. */}
           <p className="text-xs text-muted leading-relaxed">{t(supabaseEnabled ? 'settings.dataNoteCloud' : 'settings.dataNote')}</p>
+          <Button variant="secondary" onClick={exportCsv} type="button">
+            <span className="inline-flex items-center gap-1.5"><Download size={14} /> {t('settings.exportCsv')}</span>
+          </Button>
           <Button variant="secondary" onClick={signOut} type="button">
             <span className="inline-flex items-center gap-1.5"><LogOut size={14} /> {t('settings.signOut')}</span>
           </Button>
