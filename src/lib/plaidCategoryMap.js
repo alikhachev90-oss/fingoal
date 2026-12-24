@@ -44,7 +44,8 @@ const DETAILED_MAP = {
   MEDICAL_DENTAL_CARE: { group: 'needs', key: 'health' },
   MEDICAL_PHARMACIES_AND_SUPPLEMENTS: { group: 'needs', key: 'health', sub: 'medicine' },
 
-  GENERAL_SERVICES_INSURANCE: { group: 'needs', key: 'health', sub: 'insurance' },
+  // Plaid doesn't say which insurance (car, health, renters) — ask the person.
+  GENERAL_SERVICES_INSURANCE: { group: 'needs', key: 'other', ask: true },
 
   TRANSFER_OUT_SAVINGS: { group: 'savings', key: 'emergency' },
   TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS: { group: 'savings', key: 'investments' },
@@ -108,6 +109,6 @@ export function mapPlaidTransaction(tx) {
   // Worth asking the person only when Plaid couldn't name the place or isn't
   // sure what it is. A known store (Amazon, Costco) filed under "other" is
   // fine as it is — asking about every one of those is just noise.
-  const unclear = !tx.merchant_name || ['LOW', 'UNKNOWN'].includes(pfc.confidence_level)
+  const unclear = !tx.merchant_name || ['LOW', 'UNKNOWN'].includes(pfc.confidence_level) || Boolean(mapped.ask)
   return { ...base, amount: tx.amount, group: mapped.group, category_key: mapped.key, sub: mapped.sub || null, unclear }
 }

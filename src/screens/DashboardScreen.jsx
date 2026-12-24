@@ -14,6 +14,7 @@ import LearnCard, { WelcomeModal, useWelcome } from '../components/LearnCard'
 import { refreshCardReminders } from '../lib/cardReminders'
 import { syncServerReminders } from '../lib/serverReminders'
 import BatteryProgress from '../components/BatteryProgress'
+import SpendingCalendar from '../components/SpendingCalendar'
 import InfoTag from '../components/InfoTag'
 import ReminderButton from '../components/ReminderButton'
 import HabitTipModal from '../components/HabitTipModal'
@@ -710,6 +711,8 @@ export default function DashboardScreen() {
             <ArrowRight size={16} className="text-muted shrink-0" />
           </Card>
         </Link>
+
+        <SpendingCalendar transactions={transactions} />
 
         <Card data-tour="dash-chart" className="chart-card !p-4 space-y-4">
           <div className="flex items-center justify-between">
