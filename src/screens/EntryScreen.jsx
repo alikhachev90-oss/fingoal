@@ -8,6 +8,8 @@ import { suggestCategories, categoryTree, findCategory, pickLang, subLabel, cust
 import { addCustomCategory, addCustomSub, removeCustomCategory, removeCustomSub } from '../lib/customCategories'
 import InfoTag from '../components/InfoTag'
 import { computePath, saveRate, HIGH_RATE } from '../lib/path'
+import { computeMoneyStats, freedomDays } from '../lib/formula'
+import { daysWord } from '../i18n/strings'
 import { computeAccountBalance } from '../lib/creditCards'
 import { setCardReminder } from '../lib/cardReminders'
 import { syncServerReminders } from '../lib/serverReminders'
@@ -428,7 +430,7 @@ export default function EntryScreen() {
         if (!user.user_metadata?.save_rate_at) {
           db.saveUserMeta(user.id, { save_rate: rate, save_rate_at: new Date().toISOString() }).then(setUser).catch(() => {})
         }
-        setRoundUpNote(t('entry.payFirstNote', { amt: fmtMoney(payFirstAmount, { decimals: true }), step: t(`path.step.${pathNow.key}`) }))
+        setRoundUpNote(`${t('entry.payFirstNote', { amt: fmtMoney(payFirstAmount, { decimals: true }), step: t(`path.step.${pathNow.key}`) })} ${freedomNote(payFirstAmount)}`)
       }
       if (selected.group === 'income' && goalAuto && goalAutoAmount > 0 && topGoal) {
         await db.addTransaction(user.id, context, {
@@ -467,6 +469,7 @@ export default function EntryScreen() {
           if (milestone) setMilestoneHit({ pct: milestone, goalName: topGoal.name })
         }
         await db.checkInToday(user.id, context)
+        if (selected.key !== 'debt_extra') setRoundUpNote(freedomNote(parseFloat(amount)))
       } else if (roundUp && topGoal && selected.group !== 'income' && !split) {
         // Round-up savings: spare change from Needs/Wants purchases nudges the goal forward too.
         const spent = parseFloat(amount)
@@ -503,6 +506,13 @@ export default function EntryScreen() {
   }
 
   const rate = saveRate(user)
+  // "+N days of freedom": what money set aside buys in days of living costs —
+  // praise for the action, never blame for spending.
+  const moneyStats = useMemo(() => computeMoneyStats({ transactions: recentTransactions, settings }), [recentTransactions, settings])
+  const freedomNote = (amt) => {
+    const d = freedomDays(amt, moneyStats)
+    return d ? t('entry.freedomNote', { days: d, word: daysWord(d, lang) }) : ''
+  }
   const pathNow = useMemo(
     () => computePath({ transactions: recentTransactions, settings, debts, goals: topGoal ? [topGoal] : [] }).current,
     [recentTransactions, settings, debts, topGoal],

@@ -8,6 +8,7 @@ import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
 import { Flame, Wallet, ShieldCheck, TrendingDown, PiggyBank, ArrowRight, Target, Compass, ClipboardList, Settings, Landmark, CreditCard, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
 import DailyQuoteCard from '../components/DailyQuoteCard'
 import PathCard from '../components/PathCard'
+import FormulaCard from '../components/FormulaCard'
 import { CoachLink } from './CoachScreen'
 import { GoalVisionBanner } from '../components/GoalVision'
 import LearnCard, { WelcomeModal, useWelcome } from '../components/LearnCard'
@@ -432,6 +433,7 @@ export default function DashboardScreen() {
       </header>
       <div className="dashboard-content flex-1 px-5 py-3 space-y-4">
         <LearnCard onDashboardTour={() => setTourActive(true)} />
+        <FormulaCard transactions={transactions} settings={settings} debts={debts} goals={goals} />
         <PathCard transactions={transactions} settings={settings} debts={debts} goals={goals} />
         <div data-tour="dash-coach"><CoachLink /></div>
         <GoalVisionBanner goal={goals[0]} />
