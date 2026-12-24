@@ -374,8 +374,8 @@ export async function deleteAllUserData(userId) {
   // kept coming and goal photos stayed online.
   const { deleteStoredGoalImages } = await import('./goalVision')
   await deleteStoredGoalImages({ all: true })
-  await saveUserMeta(userId, { push_reminders: [], goal_images: {}, custom_categories: null, save_rate: null, save_rate_at: null, push_goal_last: null, push_fired: null }).catch(() => {})
-  const tables = ['transactions', 'goals', 'debts', 'accounts', 'checkins', 'context_settings', 'user_lessons', 'insights']
+  await saveUserMeta(userId, { push_reminders: [], goal_images: {}, custom_categories: null, save_rate: null, save_rate_at: null, push_goal_last: null, push_fired: null, merchant_rules: null }).catch(() => {})
+  const tables = ['transactions', 'goals', 'debts', 'accounts', 'checkins', 'context_settings', 'user_lessons', 'insights', 'recurring_bills', 'ious', 'merchant_rules']
   for (const table of tables) {
     const { error } = await supabase.from(table).delete().eq('user_id', userId)
     // A table the project doesn't have (or can't touch) must not abort the rest.
@@ -508,6 +508,74 @@ async function addTransferImpl(userId, context, { fromAccountId, toAccountId, am
   const out = await addTransaction(userId, context, legs[0])
   const inn = await addTransaction(userId, context, legs[1])
   return [out, inn]
+}
+
+
+// ------------------------------------------------------- simple owned lists
+// Monthly payments (recurring_bills) and money between people (ious) are
+// plain per-person lists; the same small helpers serve both. Demo mode keeps
+// them in the mock store under the table's name.
+async function listOwned(table, userId, context, order = 'created_at') {
+  if (supabaseEnabled) {
+    let q = supabase.from(table).select('*').eq('user_id', userId)
+    if (context) q = q.eq('context', context)
+    const { data, error } = await q.order(order)
+    if (error) throw error
+    return data || []
+  }
+  const db = loadMock()
+  return (db[table] || []).filter((r) => r.user_id === userId && (!context || r.context === context))
+}
+
+async function saveOwned(table, userId, context, row) {
+  if (supabaseEnabled) {
+    // Update by id for edits (a partial patch like { id, paid_for } must not
+    // be treated as a whole new row), insert otherwise.
+    const { id, ...patch } = row
+    const { data, error } = id
+      ? await supabase.from(table).update(patch).eq('user_id', userId).eq('id', id).select().single()
+      : await supabase.from(table).insert({ ...patch, user_id: userId, context }).select().single()
+    if (error) throw error
+    return data
+  }
+  const db = loadMock()
+  const list = db[table] || []
+  const saved = row.id
+    ? { ...list.find((r) => r.id === row.id), ...row }
+    : { id: uid(), user_id: userId, context, created_at: new Date().toISOString(), ...row }
+  db[table] = row.id ? list.map((r) => (r.id === row.id ? saved : r)) : [...list, saved]
+  saveMock(db)
+  return saved
+}
+
+async function deleteOwned(table, userId, id) {
+  if (supabaseEnabled) {
+    const { error } = await supabase.from(table).delete().eq('user_id', userId).eq('id', id)
+    if (error) throw error
+    return
+  }
+  const db = loadMock()
+  db[table] = (db[table] || []).filter((r) => r.id !== id)
+  saveMock(db)
+}
+
+export const listBills = (userId, context) => listOwned('recurring_bills', userId, context, 'day')
+export async function saveBill(userId, context, row) { const r = await saveOwned('recurring_bills', userId, context, row); notifyChange(); return r }
+export async function deleteBill(userId, id) { await deleteOwned('recurring_bills', userId, id); notifyChange() }
+
+export const listIous = (userId, context) => listOwned('ious', userId, context, 'date')
+export async function saveIou(userId, context, row) { const r = await saveOwned('ious', userId, context, row); notifyChange(); return r }
+export async function deleteIou(userId, id) { await deleteOwned('ious', userId, id); notifyChange() }
+
+// Places the person taught the app ("SQ *JOES CF" = bread). The server reads
+// the same table when it imports a bank line.
+export async function saveMerchantRule(userId, placeKey, rule) {
+  if (!supabaseEnabled || !placeKey) return
+  const { error } = await supabase.from('merchant_rules').upsert({
+    user_id: userId, place_key: placeKey, comment: rule.comment, group: rule.group,
+    category_key: rule.category_key, sub: rule.sub || null, updated_at: new Date().toISOString(),
+  })
+  if (error) throw error
 }
 
 // -------------------------------------------------------------------- streak

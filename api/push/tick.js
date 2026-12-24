@@ -1,6 +1,56 @@
 import webpush from 'web-push'
 import { createClient } from '@supabase/supabase-js'
 import { buildDigest } from '../../src/lib/digest.js'
+import { billStatus } from '../../src/lib/bills.js'
+import { formatMoney } from '../../src/lib/money.js'
+import { tr } from '../../src/lib/tr.js'
+
+// Monthly payments (recurring_bills): a push on each reminder day the person
+// picked — a week before, 3 days, the day before, the day itself — at their
+// chosen time, unless already marked paid for that cycle.
+function billReminders(bills, local, fired, lang, currency) {
+  const out = []
+  const money = (n) => formatMoney(n, currency, lang)
+  for (const bill of bills || []) {
+    const { due, daysLeft } = billStatus(bill, local.day)
+    if (daysLeft < 0 || !(bill.lead_days || []).includes(daysLeft)) continue
+    const [h, m] = String(bill.remind_time || '10:00').split(':').map(Number)
+    const late = local.minutes - (h * 60 + m)
+    const id = `rb_${bill.id}_${due}_${daysLeft}`
+    if (fired.has(id) || late < 0 || late > GOAL_WINDOW_MIN) continue
+    const what = `${bill.name} · ${money(bill.amount)}`
+    const title = daysLeft === 0
+      ? tr(lang, { ru: `Сегодня оплата: ${what}`, en: `Due today: ${what}`, es: `Vence hoy: ${what}`, fr: `À payer aujourd’hui : ${what}` })
+      : daysLeft === 1
+        ? tr(lang, { ru: `Завтра оплата: ${what}`, en: `Due tomorrow: ${what}`, es: `Vence mañana: ${what}`, fr: `À payer demain : ${what}` })
+        : tr(lang, { ru: `Через ${daysLeft} дн. оплата: ${what}`, en: `Due in ${daysLeft} days: ${what}`, es: `Vence en ${daysLeft} días: ${what}`, fr: `À payer dans ${daysLeft} j : ${what}` })
+    const body = daysLeft >= 3
+      ? tr(lang, { ru: 'Проверь, хватает ли денег — время подсуетиться ещё есть.', en: 'Check the money is there — there’s still time to sort it out.', es: 'Revisa que alcance: aún hay tiempo para resolverlo.', fr: 'Vérifie que l’argent est là — il reste du temps pour s’organiser.' })
+      : tr(lang, { ru: 'Оплатил — нажми «Оплачено», и до следующего месяца тишина.', en: 'Paid? Tap “Paid” and it stays quiet until next month.', es: '¿Pagado? Toca «Pagado» y no molesta hasta el mes que viene.', fr: 'Payé ? Touche « Payé » et c’est silence jusqu’au mois prochain.' })
+    out.push({ id, title, body, url: '/bills' })
+    fired.add(id)
+  }
+  return out
+}
+
+// Money between people with a due date: one push on that day, mid-morning.
+function iouReminders(ious, local, fired, lang, currency) {
+  const out = []
+  const money = (n) => formatMoney(n, currency, lang)
+  if (local.minutes < 10 * 60 || local.minutes > 10 * 60 + GOAL_WINDOW_MIN) return out
+  for (const x of ious || []) {
+    if (x.settled_at || String(x.due_date || '') !== local.day) continue
+    const id = `iou_${x.id}_${x.due_date}`
+    if (fired.has(id)) continue
+    const title = x.direction === 'owed'
+      ? tr(lang, { ru: `Сегодня должны вернуть: ${x.who} — ${money(x.amount)}`, en: `Due back today: ${x.who} — ${money(x.amount)}`, es: `Te pagan hoy: ${x.who} — ${money(x.amount)}`, fr: `On doit te rendre aujourd’hui : ${x.who} — ${money(x.amount)}` })
+      : tr(lang, { ru: `Сегодня срок отдать: ${x.who} — ${money(x.amount)}`, en: `Pay back today: ${x.who} — ${money(x.amount)}`, es: `Hoy toca pagar: ${x.who} — ${money(x.amount)}`, fr: `À rendre aujourd’hui : ${x.who} — ${money(x.amount)}` })
+    const body = x.note || tr(lang, { ru: 'Отметь в приложении, когда закроется.', en: 'Mark it in the app once it’s settled.', es: 'Márcalo en la app cuando se salde.', fr: 'Coche-le dans l’app une fois réglé.' })
+    out.push({ id, title, body, url: '/ious' })
+    fired.add(id)
+  }
+  return out
+}
 
 // Sends every reminder that has come due, to the person's devices, with the
 // app closed. Called every few minutes (see .github/workflows/push-tick.yml).
@@ -55,6 +105,16 @@ export default async function handler(req, res) {
   let sent = 0
   let checked = 0
 
+  // Monthly payments and money between people live in their own tables:
+  // read them once for everyone, then hand each person theirs.
+  const [{ data: allBills }, { data: allIous }] = await Promise.all([
+    supabase.from('recurring_bills').select('*'),
+    supabase.from('ious').select('*').is('settled_at', null).not('due_date', 'is', null),
+  ])
+  const byUser = (rows) => (rows || []).reduce((map, r) => { (map[r.user_id] ||= []).push(r); return map }, {})
+  const billsByUser = byUser(allBills)
+  const iousByUser = byUser(allIous)
+
   for (let page = 1; page < 50; page++) {
     const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 })
     if (error) return res.status(500).json({ error: error.message })
@@ -96,6 +156,8 @@ export default async function handler(req, res) {
           }
         }
       }
+      due.push(...billReminders(billsByUser[user.id], local, fired, meta.lang || 'ru', meta.currency || 'USD'))
+      due.push(...iouReminders(iousByUser[user.id], local, fired, meta.lang || 'ru', meta.currency || 'USD'))
       // Evening summary (on unless turned off in Settings), once a day at the
       // person's chosen local time. Their data is read only when it's due.
       const digest = meta.digest || {}

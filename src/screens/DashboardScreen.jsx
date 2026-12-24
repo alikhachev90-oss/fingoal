@@ -5,7 +5,7 @@ import { billLabel } from '../lib/essentialBudget'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
-import { Flame, Wallet, ShieldCheck, TrendingDown, PiggyBank, ArrowRight, Target, Compass, ClipboardList, Settings, Landmark, CreditCard, ChevronLeft, ChevronRight, Sparkles, HelpCircle } from 'lucide-react'
+import { Flame, Wallet, ShieldCheck, TrendingDown, PiggyBank, ArrowRight, Target, Compass, ClipboardList, Settings, Landmark, CreditCard, ChevronLeft, ChevronRight, Sparkles, HelpCircle, CalendarClock, HandCoins } from 'lucide-react'
 import DailyQuoteCard from '../components/DailyQuoteCard'
 import PathCard from '../components/PathCard'
 import { CoachLink } from './CoachScreen'
@@ -33,6 +33,7 @@ import { toDate, todayStr } from '../lib/dates'
 import { computePath, saveRate } from '../lib/path'
 import { computeWaterfall } from '../lib/waterfall'
 import { getReminders, upcomingBillsThisMonth } from '../lib/reminders'
+import { billStatus, todayLocal } from '../lib/bills'
 import { daysWord } from '../i18n/strings'
 import { useDataVersion } from '../lib/useDataVersion'
 import { fmtMoney } from '../lib/money'
@@ -62,6 +63,8 @@ export default function DashboardScreen() {
   const [goals, setGoals] = useState([])
   const [debts, setDebts] = useState([])
   const [accounts, setAccounts] = useState([])
+  const [recurring, setRecurring] = useState([])
+  const [ious, setIous] = useState([])
   const [streak, setStreak] = useState(0)
   const [last7, setLast7] = useState(0)
   const [checkedInToday, setCheckedInToday] = useState(false)
@@ -91,6 +94,8 @@ export default function DashboardScreen() {
     db.listGoals(user.id, context).then(setGoals).catch(() => setGoals([]))
     db.listDebts(user.id, context).then(setDebts).catch(() => setDebts([]))
     db.listAccounts(user.id, context).then(setAccounts).catch(() => setAccounts([]))
+    db.listBills(user.id, context).then(setRecurring).catch(() => setRecurring([]))
+    db.listIous(user.id, context).then(setIous).catch(() => setIous([]))
     refreshCheckins()
   }, [user, context, dataVersion])
 
@@ -320,7 +325,17 @@ export default function DashboardScreen() {
 
   // The month's waterfall: income (plus what carried over) fills the base,
   // then pay-yourself-first, then the goal's monthly share; the rest is free.
-  const upcomingBills = upcomingBillsThisMonth(getReminders(user.id, context))
+  // Monthly payments still ahead this month (rent on the 28th) are money
+  // that's already spoken for, so they come off what's free now.
+  const todayYmd = todayLocal()
+  const recurringRows = recurring.map((b) => ({ bill: b, ...billStatus(b, todayYmd) })).sort((a, b) => a.daysLeft - b.daysLeft)
+  const recurringAhead = recurringRows
+    .filter((r) => r.daysLeft >= 0 && r.due.slice(0, 7) === todayYmd.slice(0, 7))
+    .reduce((sum, r) => sum + Number(r.bill.amount || 0), 0)
+  const upcomingBills = upcomingBillsThisMonth(getReminders(user.id, context)) + recurringAhead
+  const openIous = ious.filter((x) => !x.settled_at)
+  const owedToMe = openIous.filter((x) => x.direction === 'owed').reduce((sum, x) => sum + Number(x.amount || 0), 0)
+  const iOwe = openIous.filter((x) => x.direction === 'owe').reduce((sum, x) => sum + Number(x.amount || 0), 0)
   const essentialsNeed = Math.max(monthlyNeedsBudget, byGroup.needs + upcomingBills)
   const rateNow = saveRate(user)
   const goalMonthly = topGoalPlan && Number.isFinite(topGoalPlan.perMonth) ? Math.max(0, topGoalPlan.perMonth) : 0
@@ -620,6 +635,42 @@ export default function DashboardScreen() {
           </div>
           <p className="text-[11px] text-muted leading-relaxed">{t('bills.notifNote')}</p>
         </Card>
+
+        <Link to="/bills" className="block">
+          <Card className="!p-3.5 flex items-center gap-3 hover:border-primary/50">
+            <IconCircle icon={CalendarClock} className="bg-primary/10 text-primary" size={38} iconSize={17} />
+            <div className="flex-1 min-w-0">
+              <p className="font-semibold text-sm">{t('billsx.cardTitle')}</p>
+              {recurringRows.length ? (
+                recurringRows.slice(0, 2).map(({ bill, daysLeft }) => (
+                  <p key={bill.id} className={`text-xs mt-0.5 truncate ${daysLeft < 0 ? 'text-wants font-medium' : daysLeft <= 3 ? 'text-primary font-medium' : 'text-muted'}`}>
+                    {t('billsx.cardNext', {
+                      name: bill.name,
+                      amt: fmt(bill.amount),
+                      when: daysLeft < 0 ? t('billsx.overdue', { n: -daysLeft }) : daysLeft === 0 ? t('billsx.today') : daysLeft === 1 ? t('billsx.tomorrow') : t('billsx.inDays', { n: daysLeft }),
+                    })}
+                  </p>
+                ))
+              ) : (
+                <p className="text-xs text-muted mt-0.5">{t('billsx.cardEmpty')}</p>
+              )}
+            </div>
+            <ArrowRight size={16} className="text-muted shrink-0" />
+          </Card>
+        </Link>
+
+        <Link to="/ious" className="block">
+          <Card className="!p-3.5 flex items-center gap-3 hover:border-primary/50">
+            <IconCircle icon={HandCoins} className="bg-savings/10 text-savings" size={38} iconSize={17} />
+            <div className="flex-1 min-w-0">
+              <p className="font-semibold text-sm">{t('ious.cardTitle')}</p>
+              <p className="text-xs text-muted mt-0.5">
+                {openIous.length ? t('ious.cardSummary', { owed: fmt(owedToMe), owe: fmt(iOwe) }) : t('ious.cardEmpty')}
+              </p>
+            </div>
+            <ArrowRight size={16} className="text-muted shrink-0" />
+          </Card>
+        </Link>
 
         <Link to="/accounts" className="block">
           <Card data-tour="dash-accounts" className="accounts-link !p-3.5 flex items-center gap-3 hover:border-primary/50">

@@ -6,7 +6,7 @@ import { useApp } from '../context/AppContext'
 import * as db from '../lib/db'
 import { useDataVersion } from '../lib/useDataVersion'
 import { suggestCategories, categoryLabel, pickLang } from '../lib/categories'
-import { descriptorKey, MAX_MERCHANT_RULES } from '../lib/bankDescriptor'
+import { descriptorKey } from '../lib/bankDescriptor'
 import { fmtMoney } from '../lib/money'
 import { tidyReview } from '../lib/plaidSync'
 
@@ -53,12 +53,7 @@ export default function ReviewScreen() {
       comment, group, category_key: key, sub: sub || null, needs_review: false,
     })
     if (placeKey) {
-      const rules = { ...(user.user_metadata?.merchant_rules || {}) }
-      delete rules[placeKey]
-      rules[placeKey] = { comment, group, category_key: key, sub: sub || null }
-      const keys = Object.keys(rules)
-      for (const k of keys.slice(0, Math.max(0, keys.length - MAX_MERCHANT_RULES))) delete rules[k]
-      try { setUser(await db.saveUserMeta(user.id, { merchant_rules: rules })) } catch { /* the row itself is saved */ }
+      try { await db.saveMerchantRule(user.id, placeKey, { comment, group, category_key: key, sub }) } catch { /* the row itself is saved */ }
     }
   }
 

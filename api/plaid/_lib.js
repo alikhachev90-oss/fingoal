@@ -126,9 +126,14 @@ export async function syncItem(supabase, plaid, item) {
 
   const accounts = item.accounts || {}
   // What the person already taught us about places ("SQ *JOES CF" = bread).
-  const { data: u } = added.length ? await supabase.auth.admin.getUserById(item.user_id) : { data: null }
+  const [{ data: u }, { data: ruleRows }] = added.length
+    ? await Promise.all([
+      supabase.auth.admin.getUserById(item.user_id),
+      supabase.from('merchant_rules').select('*').eq('user_id', item.user_id),
+    ])
+    : [{ data: null }, { data: [] }]
   const meta = u?.user?.user_metadata || {}
-  const rules = meta.merchant_rules || {}
+  const rules = Object.fromEntries((ruleRows || []).map((r) => [r.place_key, r]))
   const mappedRows = []
   for (const raw of added) {
     const m = mapPlaidTransaction(raw)
