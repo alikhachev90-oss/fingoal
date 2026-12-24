@@ -49,7 +49,13 @@ const CHECKS = {
 export default function FormulaCard({ transactions = [], settings, debts = [], goals = [] }) {
   const { user, context, lang } = useApp()
   const L = (x) => tr(lang, x)
-  const [open, setOpen] = useState(false)
+  // Folded to one line by default; stays the way it was left.
+  const [open, setOpenRaw] = useState(() => { try { return localStorage.getItem('fold_formula') === '1' } catch { return false } })
+  const setOpen = (fn) => setOpenRaw((o) => {
+    const v = typeof fn === 'function' ? fn(o) : fn
+    try { localStorage.setItem('fold_formula', v ? '1' : '0') } catch { /* private mode */ }
+    return v
+  })
   const [, bump] = useState(0)
   const f = useMemo(() => computeFormula({ transactions, settings, debts, goals }), [transactions, settings, debts, goals])
   const s = f.stats
@@ -66,6 +72,7 @@ export default function FormulaCard({ transactions = [], settings, debts = [], g
   const week = showWeek ? weekSummary(transactions) : null
 
   const ru = lang === 'ru'
+  const nextStep = f.next.find((c) => !c.done)
   const days = (n) => `${n} ${daysWord(n, lang)}`
 
   return (
@@ -88,16 +95,23 @@ export default function FormulaCard({ transactions = [], settings, debts = [], g
             <ChevronDown size={16} className={`text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
           </div>
           <p className="text-[17px] font-semibold mt-1">{L(NAMES[f.level])}</p>
-          <div className="flex flex-wrap items-center gap-1 mt-2">
+          {!open && nextStep && (
+            <p className="text-xs text-muted mt-1">
+              {ru ? 'Следующий шаг: ' : 'Next step: '}<span className="text-text">{L(CHECKS[nextStep.key])}</span>
+              {(mt || week) && <span className="ml-2 inline-block w-2 h-2 rounded-full bg-primary align-middle" />}
+            </p>
+          )}
+          {open && <div className="flex flex-wrap items-center gap-1 mt-2">
             {CHAINS[f.level].map((c, i) => (
               <span key={i} className="flex items-center gap-1">
                 {i > 0 && <ArrowRight size={12} className="text-muted" />}
                 <span className="text-xs px-2 py-1 rounded-lg bg-surface2">{L(c)}</span>
               </span>
             ))}
-          </div>
+          </div>}
         </button>
 
+        {open && <>
         <div className="grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl bg-surface2 py-2 px-1">
             <p className="font-num font-semibold">{s.saveRate}%</p>
@@ -112,12 +126,16 @@ export default function FormulaCard({ transactions = [], settings, debts = [], g
             <p className="text-[10px] text-muted leading-tight">{ru ? 'индекс свободы' : 'freedom index'}</p>
           </div>
         </div>
-        <ProgressBar pct={s.freedomPct} />
-        <p className="text-[11px] text-muted leading-snug">
-          {ru
-            ? `Свобода — когда деньги приносят ${fmtMoney(s.expenses)} в месяц (твои расходы). Для этого нужен капитал ≈ ${fmtMoney(s.freedomNumber)}.`
-            : `Freedom is when your money earns ${fmtMoney(s.expenses)} a month (your spending). That takes capital of about ${fmtMoney(s.freedomNumber)}.`}
-        </p>
+        {s.expenses > 0 && (
+          <div className="space-y-1.5">
+            <ProgressBar pct={Math.min(100, (s.capital / s.expenses) * 100)} />
+            <p className="text-[11px] text-muted leading-snug">
+              {s.capital >= s.expenses
+                ? (ru ? `Месяц жизни уже отложен. Дальше — подушка на 3 месяца: ещё ${fmtMoney(Math.max(0, s.expenses * 3 - s.capital))}.` : `One month of living is set aside. Next: a 3-month cushion — ${fmtMoney(Math.max(0, s.expenses * 3 - s.capital))} to go.`)
+                : (ru ? `Ближняя цель — месяц жизни в запасе (${fmtMoney(s.expenses)}). Осталось ${fmtMoney(s.expenses - s.capital)}.` : `Nearest goal — one month of living set aside (${fmtMoney(s.expenses)}). ${fmtMoney(s.expenses - s.capital)} to go.`)}
+            </p>
+          </div>
+        )}
 
         {f.next.length > 0 && (
           <div className="space-y-1.5">
@@ -133,7 +151,7 @@ export default function FormulaCard({ transactions = [], settings, debts = [], g
           </div>
         )}
 
-        {open && (
+        {(
           <div className="space-y-2 pt-2 border-t border-border/60">
             {[1, 2, 3, 4, 5].map((lv) => (
               <div key={lv} className={`text-sm ${lv === f.level ? '' : 'text-muted'}`}>
@@ -148,9 +166,10 @@ export default function FormulaCard({ transactions = [], settings, debts = [], g
             </p>
           </div>
         )}
+        </>}
       </Card>
 
-      {week && (
+      {open && week && (
         <Card className="!p-4 space-y-1.5">
           <div className="flex items-center justify-between">
             <p className="flex items-center gap-2 text-sm font-semibold"><CalendarCheck size={16} className="text-primary" />{ru ? 'Итоги недели' : 'Your week'}</p>
@@ -172,7 +191,7 @@ export default function FormulaCard({ transactions = [], settings, debts = [], g
         </Card>
       )}
 
-      {mt && (
+      {open && mt && (
         <Card className="!p-4 space-y-2 border-primary/30">
           <div className="flex items-start justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold"><Lightbulb size={16} className="text-primary shrink-0" />{mt.title}</p>
