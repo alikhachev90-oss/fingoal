@@ -11,15 +11,29 @@ import * as db from './lib/db'
 import AuthScreen from './screens/AuthScreen'
 import OnboardingScreen from './screens/OnboardingScreen'
 // Screens reached from a menu load on first visit, so opening the app only
-// downloads what the main tabs need.
-const TaxEstimateScreen = lazy(() => import('./screens/TaxEstimateScreen'))
-const ReportScreen = lazy(() => import('./screens/ReportScreen'))
-const ConnectBankScreen = lazy(() => import('./screens/ConnectBankScreen'))
-const AccountsScreen = lazy(() => import('./screens/AccountsScreen'))
-const SettingsScreen = lazy(() => import('./screens/SettingsScreen'))
-const DebtsScreen = lazy(() => import('./screens/DebtsScreen'))
-const EarnScreen = lazy(() => import('./screens/EarnScreen'))
-const CoachScreen = lazy(() => import('./screens/CoachScreen'))
+// downloads what the main tabs need. If the app was open across a deploy, the
+// old file is gone: reload onto the new build (at most once a minute, so a
+// real outage can't loop) instead of showing an empty screen.
+function lazyScreen(load) {
+  return lazy(() => load().catch((err) => {
+    let recent = false
+    try {
+      recent = Date.now() - Number(sessionStorage.getItem('fintera_chunk_reload') || 0) < 60000
+      if (!recent) sessionStorage.setItem('fintera_chunk_reload', String(Date.now()))
+    } catch { /* ignore */ }
+    if (recent) throw err
+    window.location.reload()
+    return new Promise(() => {})
+  }))
+}
+const TaxEstimateScreen = lazyScreen(() => import('./screens/TaxEstimateScreen'))
+const ReportScreen = lazyScreen(() => import('./screens/ReportScreen'))
+const ConnectBankScreen = lazyScreen(() => import('./screens/ConnectBankScreen'))
+const AccountsScreen = lazyScreen(() => import('./screens/AccountsScreen'))
+const SettingsScreen = lazyScreen(() => import('./screens/SettingsScreen'))
+const DebtsScreen = lazyScreen(() => import('./screens/DebtsScreen'))
+const EarnScreen = lazyScreen(() => import('./screens/EarnScreen'))
+const CoachScreen = lazyScreen(() => import('./screens/CoachScreen'))
 import FeedbackButton from './components/FeedbackButton'
 import TabPager from './components/TabPager'
 import BottomNav from './components/BottomNav'
