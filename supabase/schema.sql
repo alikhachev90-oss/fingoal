@@ -145,3 +145,9 @@ alter table merchant_rules enable row level security;
 create policy "owner rw" on recurring_bills for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "owner rw" on ious for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "owner rw" on merchant_rules for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- 2026-12-23: business/personal per place, real bank balances
+alter table merchant_rules add column if not exists context text;
+alter table accounts add column if not exists bank_balance numeric;
+alter table accounts add column if not exists bank_available numeric;
+alter table accounts add column if not exists balance_at timestamptz;

@@ -10,6 +10,9 @@
 // sync themselves, same limitation as the rest of the manual-entry app.
 
 export function computeAccountBalance(account, transactions) {
+  // A linked bank account: the bank's own number. For a card that's what's
+  // owed, for checking what's there — the same meaning as the estimate below.
+  if (account.bank_balance != null && account.bank_balance !== '') return Math.round(Number(account.bank_balance) * 100) / 100
   let balance = 0
   for (const t of transactions) {
     if (t.account_id !== account.id) continue

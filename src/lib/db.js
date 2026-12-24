@@ -573,7 +573,7 @@ export async function saveMerchantRule(userId, placeKey, rule) {
   if (!supabaseEnabled || !placeKey) return
   const { error } = await supabase.from('merchant_rules').upsert({
     user_id: userId, place_key: placeKey, comment: rule.comment, group: rule.group,
-    category_key: rule.category_key, sub: rule.sub || null, updated_at: new Date().toISOString(),
+    category_key: rule.category_key, sub: rule.sub || null, context: rule.context || null, updated_at: new Date().toISOString(),
   })
   if (error) throw error
 }

@@ -116,28 +116,40 @@ export default function SpendingCalendar({ transactions }) {
         {dayList.map((tx) => (
           editing === tx.id
             ? <EditLine key={tx.id} tx={tx} lang={lang} t={t} userId={user.id} onDone={() => setEditing(null)} />
-            : (
-              <button key={tx.id} type="button" onClick={() => setEditing(tx.id)} className="w-full flex items-center gap-2.5 py-1.5 text-left">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${DOT[tx.group] || 'bg-muted'}`} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm truncate">{tx.comment || categoryLabel(tx.group, tx.category_key, lang)}</span>
-                  <span className="block text-[11px] text-muted truncate">{categoryLabel(tx.group, tx.category_key, lang)}{tx.needs_review ? ` · ${t('cal.unclear')}` : ''}</span>
-                </span>
-                <span className={`text-sm font-num shrink-0 ${tx.group === 'income' ? 'text-income' : ''}`}>{tx.group === 'income' ? '+' : '−'}{fmtMoney(tx.amount, { decimals: true })}</span>
-                <Pencil size={12} className="text-muted shrink-0" />
-              </button>
-            )
+            : <TxRow key={tx.id} tx={tx} lang={lang} t={t} onClick={() => setEditing(tx.id)} />
         ))}
       </div>
     </Card>
   )
 }
 
+// One operation in a list. A refund comes in as negative spending: it gives
+// back part of a purchase, so it shows as money in, in the purchase's category.
+export function TxRow({ tx, lang, t, onClick, showDate = false }) {
+  const amt = Number(tx.amount || 0)
+  const plus = tx.group === 'income' || amt < 0
+  return (
+    <button type="button" onClick={onClick} className="w-full flex items-center gap-2.5 py-1.5 text-left">
+      <span className={`w-2 h-2 rounded-full shrink-0 ${DOT[tx.group] || 'bg-muted'}`} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm truncate">{tx.comment || categoryLabel(tx.group, tx.category_key, lang)}</span>
+        <span className="block text-[11px] text-muted truncate">
+          {showDate ? `${new Date(`${String(tx.date).slice(0, 10)}T12:00:00`).toLocaleDateString(lang, { day: 'numeric', month: 'short' })} · ` : ''}
+          {categoryLabel(tx.group, tx.category_key, lang)}{amt < 0 && tx.group !== 'income' ? ` · ${t('tx.refund')}` : ''}{tx.needs_review ? ` · ${t('cal.unclear')}` : ''}
+        </span>
+      </span>
+      <span className={`text-sm font-num shrink-0 ${plus ? 'text-income' : ''}`}>{plus ? '+' : '−'}{fmtMoney(Math.abs(amt), { decimals: true })}</span>
+      <Pencil size={12} className="text-muted shrink-0" />
+    </button>
+  )
+}
+
 // Fix one line in place: new words, category from those words or a tap.
-function EditLine({ tx, lang, t, userId, onDone }) {
+export function EditLine({ tx, lang, t, userId, onDone }) {
   const [text, setText] = useState(tx.comment || '')
   const [picked, setPicked] = useState({ group: tx.group, key: tx.category_key, sub: tx.sub || null })
   const [remember, setRemember] = useState(false)
+  const [work, setWork] = useState(tx.context === 'business')
   const [showAll, setShowAll] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -158,10 +170,21 @@ function EditLine({ tx, lang, t, userId, onDone }) {
     setSaving(true)
     setError('')
     try {
-      const patch = { comment: text.trim() || tx.comment, group: picked.group, category_key: picked.key, sub: picked.sub || null, needs_review: false }
-      await db.updateTransactions(userId, [tx.id], patch)
+      const context = work ? 'business' : 'personal'
+      const patch = { comment: text.trim() || tx.comment, group: picked.group, category_key: picked.key, sub: picked.sub || null, needs_review: false, context }
       const placeKey = remember ? descriptorKey(tx.bank_name || '') : ''
-      if (placeKey) await db.saveMerchantRule(userId, placeKey, { comment: patch.comment, group: patch.group, category_key: patch.category_key, sub: patch.sub }).catch(() => {})
+      let ids = [tx.id]
+      if (placeKey) {
+        // The same place everywhere: earlier payments there move too.
+        const all = await db.listTransactions(userId, tx.context || 'personal').catch(() => [])
+        ids = [...new Set([tx.id, ...all.filter((x) => x.bank_name && descriptorKey(x.bank_name) === placeKey && (x.group === 'income') === isIncome).map((x) => x.id)])]
+      }
+      // Category and work/personal go to every payment at the place; the words
+      // typed describe this one.
+      const shared = isIncome ? { needs_review: false, context } : { group: patch.group, category_key: patch.category_key, sub: patch.sub, needs_review: false, context }
+      await db.updateTransactions(userId, ids, shared)
+      await db.updateTransactions(userId, [tx.id], { comment: patch.comment })
+      if (placeKey) await db.saveMerchantRule(userId, placeKey, { comment: patch.comment, group: patch.group, category_key: patch.category_key, sub: patch.sub, context }).catch(() => {})
       onDone()
     } catch (e) {
       setError(e.message)
@@ -188,6 +211,10 @@ function EditLine({ tx, lang, t, userId, onDone }) {
         })}
       </div>
       {!showAll && <button type="button" className="text-xs text-primary" onClick={() => setShowAll(true)}>{t('cal.allCategories')}</button>}
+      <label className="flex items-center gap-2 text-xs text-muted">
+        <input type="checkbox" checked={work} onChange={(e) => setWork(e.target.checked)} />
+        {isIncome ? t('tx.workIncome') : t('tx.workSpend')}
+      </label>
       {tx.bank_name && (
         <label className="flex items-center gap-2 text-xs text-muted">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />

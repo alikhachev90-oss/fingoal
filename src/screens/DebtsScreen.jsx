@@ -193,7 +193,8 @@ export default function DebtsScreen() {
                 </div>
                 <p className="font-semibold font-num text-wants shrink-0">{fmt(d.balance)}</p>
               </div>
-              {i === 0 && <p className="text-xs text-primary">{t('debts.focus')}</p>}
+              {i === 0 && Number(d.rate) > 0 && <p className="text-xs text-primary">{t('debts.focus')}</p>}
+              {i === 0 && !(Number(d.rate) > 0) && <p className="text-xs text-muted">{t('debts.focusNoRate')}</p>}
               {payingId === d.id ? (
                 <div className="space-y-2">
                 {accounts.length > 0 && (

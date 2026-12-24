@@ -90,6 +90,27 @@ export async function ensureAppAccounts(supabase, item, plaidAccounts) {
   return map
 }
 
+// What the bank itself says is on each account (accounts/get returns the
+// balance Plaid already holds, at no extra cost). Best-effort: a failure here
+// never stops the transactions from saving.
+export async function refreshBalances(supabase, plaid, item, accessToken) {
+  try {
+    const { data } = await plaid.accountsGet({ access_token: accessToken })
+    const at = new Date().toISOString()
+    await Promise.all((data.accounts || []).map((a) => {
+      const id = (item.accounts || {})[a.account_id]
+      if (!id || a.balances?.current == null) return null
+      return supabase.from('accounts').update({
+        bank_balance: a.balances.current,
+        bank_available: a.balances.available ?? null,
+        balance_at: at,
+      }).eq('id', id).eq('user_id', item.user_id)
+    }))
+  } catch {
+    // keep last known balance
+  }
+}
+
 // ------------------------------------------------------------ sync
 // Pulls everything new for one bank connection and writes it as ordinary
 // transactions. A pending charge becomes the posted one in place (no
@@ -139,9 +160,12 @@ export async function syncItem(supabase, plaid, item) {
     const m = mapPlaidTransaction(raw)
     if (!m) continue
     const rule = rules[descriptorKey(m.bank_name)]
-    if (rule && m.group !== 'income') {
+    if (rule && m.group !== 'income' && rule.group !== 'income') {
       Object.assign(m, { comment: rule.comment || m.comment, group: rule.group, category_key: rule.category_key, sub: rule.sub || null, unclear: false })
     }
+    // "This place is work": Lowe's materials, a client's Zelle.
+    if (rule?.context) m.context = rule.context
+    if (rule?.context && m.group === 'income' && rule.comment) m.comment = rule.comment
     mappedRows.push({ raw, m })
   }
   // Ones still unclear: let the AI read the bank's shorthand first, so the
@@ -153,7 +177,7 @@ export async function syncItem(supabase, plaid, item) {
   for (const { raw, m } of mappedRows) {
     const row = {
       user_id: item.user_id,
-      context: item.context || 'personal',
+      context: m.context || item.context || 'personal',
       amount: m.amount,
       date: m.date,
       comment: m.comment,
@@ -203,6 +227,7 @@ export async function syncItem(supabase, plaid, item) {
   const removedIds = removed.map((r) => r.transaction_id).filter(Boolean)
   if (removedIds.length) await supabase.from('transactions').delete().eq('user_id', item.user_id).in('external_id', removedIds)
 
+  await refreshBalances(supabase, plaid, item, accessToken)
   await supabase.from('bank_items').update({ cursor, last_synced_at: new Date().toISOString(), status: 'ok' }).eq('item_id', item.item_id)
   item.cursor = cursor
   // The first sync brings back weeks of history — no push for each of those.

@@ -86,6 +86,20 @@ export function forecastGoal(goal, goalPlan, transactions, windowDays = 30, lang
     }
   }
 
+  if (goalPlan?.overdue) {
+    return {
+      actualPerDay,
+      projectedDate: null,
+      onTrack: false,
+      diffDays: 0,
+      message: tr(lang, {
+        ru: 'Срок цели уже прошёл — поставь новую дату в «Целях», и план пересчитается.',
+        en: 'The goal\'s deadline has passed — set a new date in Goals and the plan recalculates.',
+        es: 'La fecha de la meta ya pasó: pon una nueva en Metas y el plan se recalcula.',
+        fr: 'L’échéance est passée — choisis une nouvelle date dans Objectifs.',
+      }),
+    }
+  }
   const remaining = Math.max(0, goal.target_amount - (goal.saved_amount || 0))
   const projectedDays = Math.ceil(remaining / actualPerDay)
   const projectedDate = new Date(now.getTime() + projectedDays * 86400000)

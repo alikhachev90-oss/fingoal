@@ -13,6 +13,10 @@ const NOISE_PREFIXES = [
 export function descriptorKey(raw) {
   let s = String(raw || '').toLowerCase().trim()
   if (!s) return ''
+  // "Zelle payment from ALEX STEMKOVSKY Conf# 8xk2…": the place is the person,
+  // and the direction matters (a client paying vs paying rent).
+  const zelle = s.match(/zelle\s+(?:payment|transfer)?\s*(from|to)\s+([a-z\u00c0-\u024f\u0400-\u04ff' ]+)/)
+  if (zelle) return `zelle ${zelle[1]} ${zelle[2].trim().split(/\s+/).filter((w) => !/^(conf|for|on)$/.test(w)).slice(0, 2).join(' ')}`.trim()
   for (let pass = 0; pass < 3; pass++) {
     for (const re of NOISE_PREFIXES) s = s.replace(re, '')
   }

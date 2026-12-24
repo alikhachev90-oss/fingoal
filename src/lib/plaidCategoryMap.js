@@ -84,7 +84,10 @@ const SKIP_DETAILED = new Set([
 export function mapPlaidTransaction(tx) {
   if (!tx || tx.amount === undefined || tx.amount === 0) return null
   const pfc = tx.personal_finance_category || {}
-  if (SKIP_DETAILED.has(pfc.detailed)) return null
+  // Zelle, Venmo and the like go to other people — a client paying, rent going
+  // out — even when the bank files them as an "account transfer".
+  const peer = /\b(zelle|venmo|cash app|cashapp|paypal|apple cash)\b/i.test(`${tx.name || ''} ${tx.merchant_name || ''}`)
+  if (SKIP_DETAILED.has(pfc.detailed) && !(peer && pfc.detailed !== 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT')) return null
   const base = {
     date: tx.authorized_date || tx.date,
     comment: tx.merchant_name || tx.name || '',
@@ -100,12 +103,18 @@ export function mapPlaidTransaction(tx) {
       const key = pfc.detailed === 'INCOME_WAGES' || pfc.detailed === 'INCOME_SALARY' ? 'salary' : 'other'
       return { ...base, amount: -tx.amount, group: 'income', category_key: key }
     }
-    if (pfc.primary === 'TRANSFER_IN') return { ...base, amount: -tx.amount, group: 'income', category_key: 'transfer' }
+    if (pfc.primary === 'TRANSFER_IN' || peer) return { ...base, amount: -tx.amount, group: 'income', category_key: 'transfer' }
     // Anything else coming back (a store refund, a reversed fee) arrives
-    // under the original purchase's category — count it as a refund.
-    return { ...base, amount: -tx.amount, group: 'income', category_key: 'refund' }
+    // under the original purchase's category. It isn't income: it takes the
+    // purchase back, so it lowers spending in that category.
+    const back = DETAILED_MAP[pfc.detailed] || PRIMARY_MAP[pfc.primary] || { group: 'wants', key: 'other' }
+    if (back.group === 'savings') return { ...base, amount: -tx.amount, group: 'income', category_key: 'refund' }
+    return { ...base, amount: tx.amount, group: back.group, category_key: back.key, sub: back.sub || null, refund: true }
   }
   if (pfc.primary === 'TRANSFER_IN') return null
+  if (peer && pfc.primary === 'TRANSFER_OUT') {
+    return { ...base, amount: tx.amount, group: 'wants', category_key: 'other', unclear: true }
+  }
   // Warehouse and grocery chains come through as "general merchandise", which
   // filed a Costco food run as a want. By name they're groceries.
   const store = String(tx.merchant_name || tx.name || '').toLowerCase()

@@ -37,6 +37,7 @@ const CoachScreen = lazyScreen(() => import('./screens/CoachScreen'))
 const ReviewScreen = lazyScreen(() => import('./screens/ReviewScreen'))
 const BillsScreen = lazyScreen(() => import('./screens/BillsScreen'))
 const IousScreen = lazyScreen(() => import('./screens/IousScreen'))
+const TransactionsScreen = lazyScreen(() => import('./screens/TransactionsScreen'))
 import FeedbackButton from './components/FeedbackButton'
 import TabPager from './components/TabPager'
 import BottomNav from './components/BottomNav'
@@ -143,6 +144,7 @@ function Shell() {
       <Route path="/coach" element={<RequireAuth><CoachScreen /></RequireAuth>} />
       <Route path="/review" element={<RequireAuth><ReviewScreen /></RequireAuth>} />
       <Route path="/bills" element={<RequireAuth><BillsScreen /></RequireAuth>} />
+      <Route path="/transactions" element={<RequireAuth><TransactionsScreen /></RequireAuth>} />
       <Route path="/ious" element={<RequireAuth><IousScreen /></RequireAuth>} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>

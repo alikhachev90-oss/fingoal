@@ -28,6 +28,7 @@ import { getPayFrom, setPayFrom } from '../lib/payFrom'
 import { carryoverFromPreviousMonths, computeGoalPlan, computeSafeToSpendToday, deriveMonthlyIncome } from '../lib/finance'
 import { detectHabitTip, dismissHabitTip } from '../lib/habitTips'
 import { TOURS } from '../lib/tours'
+import { getDebtKind, debtKindLabel } from '../lib/debtKinds'
 import { computeAccountBalance, nextDateForDay, daysUntil } from '../lib/creditCards'
 import { getCoachAction } from '../lib/coach'
 import { toDate, todayStr } from '../lib/dates'
@@ -54,6 +55,16 @@ function rankColor(idx, total) {
 
 const MONTH_FMT = { en: 'en-US', es: 'es-ES', fr: 'fr-FR', ru: 'ru-RU' }
 
+// Self-employed: roughly a quarter of work income goes to federal + CA tax and
+// self-employment tax. Kept aside, not counted as free money.
+const TAX_SHARE = 0.25
+function lastTaxDate(today = new Date()) {
+  const y = today.getFullYear()
+  const md = `${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const marks = ['01-15', '04-15', '06-15', '09-15'].filter((m) => m <= md)
+  return marks.length ? `${y}-${marks[marks.length - 1]}` : `${y - 1}-09-15`
+}
+
 export default function DashboardScreen() {
   const { user, context, t, lang } = useApp()
   // Reload when something is logged on another tab (they stay mounted).
@@ -64,6 +75,7 @@ export default function DashboardScreen() {
   const [goals, setGoals] = useState([])
   const [debts, setDebts] = useState([])
   const [accounts, setAccounts] = useState([])
+  const [bizIncome, setBizIncome] = useState(0)
   const [recurring, setRecurring] = useState([])
   const [ious, setIous] = useState([])
   const [streak, setStreak] = useState(0)
@@ -95,6 +107,12 @@ export default function DashboardScreen() {
     db.listGoals(user.id, context).then(setGoals).catch(() => setGoals([]))
     db.listDebts(user.id, context).then(setDebts).catch(() => setDebts([]))
     db.listAccounts(user.id, context).then(setAccounts).catch(() => setAccounts([]))
+    // Work income since the last estimated-tax date (Jan 15, Apr 15, Jun 15,
+    // Sep 15): a share of it belongs to the IRS, not to spending.
+    db.listTransactions(user.id, 'business').then((txs) => {
+      const since = lastTaxDate()
+      setBizIncome(txs.filter((x) => x.group === 'income' && String(x.date) >= since).reduce((sum, x) => sum + Number(x.amount || 0), 0))
+    }).catch(() => setBizIncome(0))
     db.listBills(user.id, context).then(setRecurring).catch(() => setRecurring([]))
     db.listIous(user.id, context).then(setIous).catch(() => setIous([]))
     refreshCheckins()
@@ -311,6 +329,19 @@ export default function DashboardScreen() {
     return ['cash', 'debit', 'credit'].filter((k) => has[k]).map((k) => ({ kind: k, amount: piles[k] }))
   })()
 
+  // The one number: what's really free until the month ends. Starts from what
+  // the bank says is in the accounts, minus what's owed on linked cards, the
+  // bills still due this month and the share of work income kept for taxes.
+  const linked = (accounts || []).filter((a) => a.bank_balance != null)
+  const hasBank = linked.some((a) => a.type !== 'credit')
+  const cashNow = hasBank
+    ? linked.filter((a) => a.type !== 'credit').reduce((sum, a) => sum + Number(a.bank_balance || 0), 0)
+      + (accounts || []).filter((a) => a.type === 'cash').reduce((sum, a) => sum + Math.max(0, computeAccountBalance(a, transactions)), 0)
+    : 0
+  const cardsOwed = linked.filter((a) => a.type === 'credit').reduce((sum, a) => sum + Math.max(0, Number(a.bank_balance || 0)), 0)
+  const taxReserve = Math.round(bizIncome * TAX_SHARE)
+  const balanceAt = linked.map((a) => a.balance_at).filter(Boolean).sort().pop()
+
   // Keep the daily "pay the card off" reminders in step with real balances.
   useEffect(() => {
     if (user && accounts?.length && refreshCardReminders(user.id, accounts, transactions)) syncServerReminders(user)
@@ -365,13 +396,18 @@ export default function DashboardScreen() {
     savingsReserve: Math.max(pyfMonthly + goalReserve, byGroup.savings),
   })
   const safeToday = { ...safeStart, safePerDay: safeStart.safePerDay - wantsToday }
+  const freeNow = cashNow - cardsOwed - upcomingBills - taxReserve
+  const freePerDay = freeNow / safeStart.daysRemaining
 
   const billsFromNeeds = Object.entries(settings?.needs_budget || {})
     .filter(([, amount]) => amount > 0)
     .map(([key, amount]) => ({ billId: `needs:${key}`, label: billLabel(key, lang), amount }))
   const billsFromDebts = (debts || [])
     .filter((d) => (d.min_payment || 0) > 0)
-    .map((d) => ({ billId: `debt:${d.id}`, label: t('bills.debtLabel', { name: d.name }), amount: d.min_payment }))
+    .map((d) => {
+      const kind = getDebtKind(user, d.id)
+      return { billId: `debt:${d.id}`, label: kind ? `${debtKindLabel(kind, lang)}: ${d.name}` : t('bills.debtLabel', { name: d.name }), amount: d.min_payment }
+    })
   // Credit cards: as soon as spending is logged on one, its running balance
   // (see lib/creditCards.computeAccountBalance) shows up here as something to
   // pay — no separate visit to /accounts needed to notice it's owed.
@@ -460,6 +496,28 @@ export default function DashboardScreen() {
         <PathCard transactions={transactions} settings={settings} debts={debts} goals={goals} />
         <div data-tour="dash-coach"><CoachLink /></div>
         <GoalVisionBanner goal={goals[0]} />
+{hasBank ? (
+          <Card data-tour="dash-safe-to-spend" className="balance-hero !p-6">
+            <div className="flex items-center gap-3">
+              <IconCircle icon={Wallet} className="bg-primary/10 text-primary !rounded-full" size={38} iconSize={18} />
+              <p className="text-sm text-white/80">{t('free.title')}</p>
+            </div>
+            <div className="flex items-center justify-between gap-3 mt-5">
+              <p className={`metric-hero font-num ${freeNow < 0 ? 'text-wants' : 'text-text'}`}>{fmt(freeNow)}</p>
+              <Link to="/transactions" aria-label={t('tx.all')} className="glass rounded-full w-11 h-11 flex items-center justify-center text-primary shrink-0"><ArrowRight size={19} /></Link>
+            </div>
+            {freeNow >= 0
+              ? <p className="text-sm mt-3">{t('free.perDay', { amt: fmt(freePerDay), n: safeStart.daysRemaining })}</p>
+              : <p className="text-xs text-wants mt-3 leading-relaxed">{t('free.neg')}</p>}
+            <p className="text-xs text-muted mt-3 leading-relaxed">
+              {t('free.breakdown', { cash: fmt(cashNow) })}
+              {cardsOwed > 0 ? ` − ${t('free.minusCards', { amt: fmt(cardsOwed) })}` : ''}
+              {upcomingBills > 0 ? ` − ${t('free.minusBills', { amt: fmt(upcomingBills) })}` : ''}
+              {taxReserve > 0 ? ` − ${t('free.minusTax', { amt: fmt(taxReserve) })}` : ''}
+              {balanceAt ? ` · ${t('free.asOf', { time: new Date(balanceAt).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) })}` : ''}
+            </p>
+          </Card>
+        ) : (
         <Card data-tour="dash-safe-to-spend" className="balance-hero !p-6">
           <div className="flex items-center gap-3">
             <IconCircle icon={Wallet} className="bg-primary/10 text-primary !rounded-full" size={38} iconSize={18} />
@@ -473,6 +531,7 @@ export default function DashboardScreen() {
             ? <p className="text-xs text-muted mt-4 leading-relaxed">{safeToday.safePerDay >= 0 ? `${t('dashboard.safeToSpendHintOk')} (${safeToday.daysRemaining} ${daysWord(safeToday.daysRemaining, lang)})` : t('dashboard.safeToSpendHintNeg')}</p>
             : <p className="text-xs text-muted mt-4 leading-relaxed">{t('dashboard.noIncomeYetHint')}</p>}
         </Card>
+        )}
         <Card className="flow-card !p-4" data-tour="dash-money-flow">
           <p className="text-[10.5px] font-bold tracking-wide text-muted uppercase mb-3">{t('dashboard.moneyFlowTitle')}</p>
           <div className="grid grid-cols-3 gap-2">
@@ -713,6 +772,10 @@ export default function DashboardScreen() {
         </Link>
 
         <SpendingCalendar transactions={transactions} />
+        <Link to="/transactions" className="glass rounded-[18px] px-4 py-3 flex items-center gap-2.5 text-sm font-medium">
+          <span className="flex-1">{t('tx.all')}</span>
+          <ArrowRight size={16} className="text-muted" />
+        </Link>
 
         <Card data-tour="dash-chart" className="chart-card !p-4 space-y-4">
           <div className="flex items-center justify-between">
@@ -851,7 +914,11 @@ export default function DashboardScreen() {
                 </div>
               </div>
               <BatteryProgress pct={topGoalPlan.progressPct} label={t('common.daysLeftLabel', { n: topGoalPlan.daysLeft })} />
-              {topGoalPlan.hasGap ? (
+              {topGoalPlan.overdue ? (
+                <Link to="/goals" className="block text-xs text-text font-medium bg-wants/10 rounded-lg px-2.5 py-2">
+                  {t('goals.overdue', { amt: fmt(topGoalPlan.remaining) })}
+                </Link>
+              ) : topGoalPlan.hasGap ? (
                 <p className="text-xs text-text font-medium flex items-start gap-1.5 bg-wants/10 rounded-lg px-2.5 py-2">
                   <Compass size={13} className="shrink-0 mt-0.5 text-wants" />
                   {t('dashboard.gapMessage')} — {t('dashboard.gapAmount', { amt: fmt(topGoalPlan.dailyGap) })}. {t('dashboard.gapMessageTail')}
