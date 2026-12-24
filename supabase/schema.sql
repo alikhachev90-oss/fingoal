@@ -131,3 +131,6 @@ create policy "read all" on lessons for select using (auth.role() = 'authenticat
 alter table transactions add column if not exists bank_name text;
 alter table transactions add column if not exists needs_review boolean not null default false;
 create index if not exists transactions_review_idx on transactions(user_id) where needs_review;
+
+-- Goals reached (closed) — kept for the achieved list.
+alter table goals add column if not exists completed_at timestamptz;

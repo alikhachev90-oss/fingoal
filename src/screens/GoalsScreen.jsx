@@ -6,7 +6,9 @@ import { Button, Input, Card, Pill, IconCircle } from '../components/UI'
 import BatteryProgress from '../components/BatteryProgress'
 import GoalReminderButton from '../components/GoalReminderButton'
 import { GoalPhoto, VisionPush } from '../components/GoalVision'
-import { goalImage, removeGoalImage } from '../lib/goalVision'
+import { goalImage, removeGoalImage, clearVision } from '../lib/goalVision'
+import { clearGoalReminder } from '../lib/goalReminders'
+import { syncServerReminders } from '../lib/serverReminders'
 import TourGuide from '../components/TourGuide'
 import InfoTag from '../components/InfoTag'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -15,7 +17,7 @@ import * as db from '../lib/db'
 import { computeGoalPlan, MILESTONES, crossedMilestone, deriveMonthlyIncome } from '../lib/finance'
 import { TOURS } from '../lib/tours'
 import { GOAL_TIPS } from '../lib/goalGuide'
-import { Lightbulb, ShieldCheck, CreditCard, Home, TrendingUp } from 'lucide-react'
+import { Lightbulb, ShieldCheck, CreditCard, Home, TrendingUp, Flag, Trophy, ChevronDown } from 'lucide-react'
 import { toDate, todayStr } from '../lib/dates'
 import { useDataVersion } from '../lib/useDataVersion'
 import { fmtMoney } from '../lib/money'
@@ -67,6 +69,10 @@ export default function GoalsScreen() {
   const [contributionAmount, setContributionAmount] = useState('')
   const [deletingGoal, setDeletingGoal] = useState(null)
   const [editingGoalId, setEditingGoalId] = useState(null)
+  const [completedGoals, setCompletedGoals] = useState([])
+  const [completingGoal, setCompletingGoal] = useState(null)
+  const [showAchieved, setShowAchieved] = useState(false)
+  const [celebrate, setCelebrate] = useState('')
   const suggestedGoalId = searchParams.get('goal')
 
   useEffect(() => {
@@ -82,7 +88,32 @@ export default function GoalsScreen() {
   }, [suggestedGoalId, searchParams])
 
   function refresh() {
-    db.listGoals(user.id, context).then(setGoals)
+    db.listGoals(user.id, context, { includeCompleted: true }).then((all) => {
+      setGoals(all.filter((g) => !g.completed_at))
+      setCompletedGoals(all.filter((g) => g.completed_at).sort((a, b) => String(b.completed_at).localeCompare(String(a.completed_at))))
+    }).catch(() => {})
+  }
+
+  // Done is done, however the money got there — saved bit by bit or earned
+  // and spent the same day. Its reminders stop; it moves to the achieved list.
+  async function completeGoal(goal) {
+    setCompletingGoal(null)
+    try {
+      await db.setGoalCompleted(user.id, goal.id, true)
+      clearGoalReminder(user.id, context, goal.id)
+      clearVision(user.id, goal.id)
+      syncServerReminders(user)
+      setCelebrate(t('goals.completedToast', { name: goal.name }))
+      setTimeout(() => setCelebrate(''), 5000)
+    } catch {
+      setSaveError(t('goals.saveError'))
+    }
+    refresh()
+  }
+
+  async function reopenGoal(goal) {
+    await db.setGoalCompleted(user.id, goal.id, false).catch(() => setSaveError(t('goals.saveError')))
+    refresh()
   }
 
   const monthlyNeedsBudget = useMemo(
@@ -206,6 +237,12 @@ export default function GoalsScreen() {
       />
       <TopBar title={t('goals.title')} onHelp={() => setTourActive(true)} />
       <div className="flex-1 px-4 py-4 space-y-4">
+        {celebrate && (
+          <Card className="bg-savings/10 border-savings/30 text-center !p-4">
+            <p className="text-2xl">🏆</p>
+            <p className="text-sm font-semibold mt-1">{celebrate}</p>
+          </Card>
+        )}
         {contributionMessage && <p role="status" className="glass rounded-xl p-3 text-sm">{contributionMessage}</p>}
         {milestoneHit && (
           <Card className="bg-primary/10 border-primary/30 text-center">
@@ -346,6 +383,9 @@ export default function GoalsScreen() {
                   <GoalReminderButton goalId={goal.id} goalName={goal.name} />
                 </span>
               </div>
+              <Button variant="ghost" type="button" icon={Flag} onClick={() => setCompletingGoal(goal)} className="!min-h-9 !py-1.5 text-savings">
+                {t('goals.complete')}
+              </Button>
               <VisionPush goal={goal} />
             </Card>
           )
@@ -384,7 +424,43 @@ export default function GoalsScreen() {
         ) : (
           <Button onClick={() => setShowForm(true)} type="button" data-tour="goals-new">{t('goals.newGoal')}</Button>
         )}
+
+        {completedGoals.length > 0 && (
+          <Card className="!p-4 space-y-3">
+            <button type="button" onClick={() => setShowAchieved((v) => !v)} className="w-full flex items-center gap-2.5 text-left">
+              <IconCircle icon={Trophy} className="bg-savings/10 text-savings" size={34} iconSize={16} />
+              <span className="flex-1">
+                <span className="block text-sm font-semibold">{t('goals.achievedTitle', { n: completedGoals.length })}</span>
+                <span className="block text-xs text-muted">{t('goals.achievedTotal', { amt: fmt(completedGoals.reduce((sum, g) => sum + Number(g.target_amount || 0), 0)) })}</span>
+              </span>
+              <ChevronDown size={16} className={`text-muted transition-transform ${showAchieved ? 'rotate-180' : ''}`} />
+            </button>
+            {showAchieved && (
+              <div className="space-y-2">
+                {completedGoals.map((goal) => (
+                  <div key={goal.id} className="bg-surface2 rounded-xl px-3 py-2.5 flex items-center gap-2.5">
+                    <span className="text-lg">🏆</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium truncate">{goal.name}</p>
+                      <p className="text-[11px] text-muted">{fmt(goal.target_amount)} · {new Date(goal.completed_at).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                    </div>
+                    <button type="button" onClick={() => reopenGoal(goal)} className="text-[11px] text-muted py-2 shrink-0">{t('goals.reopen')}</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
       </div>
+      {completingGoal && (
+        <ConfirmDialog
+          danger={false}
+          message={t('goals.completeConfirm', { name: completingGoal.name })}
+          confirmLabel={t('goals.completeYes')}
+          onConfirm={() => completeGoal(completingGoal)}
+          onCancel={() => setCompletingGoal(null)}
+        />
+      )}
       {deletingGoal && (
         <ConfirmDialog
           message={t('goals.deleteConfirmNamed', { name: deletingGoal.name })}

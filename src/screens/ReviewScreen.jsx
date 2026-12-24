@@ -8,6 +8,7 @@ import { useDataVersion } from '../lib/useDataVersion'
 import { suggestCategories, categoryLabel, pickLang } from '../lib/categories'
 import { descriptorKey, MAX_MERCHANT_RULES } from '../lib/bankDescriptor'
 import { fmtMoney } from '../lib/money'
+import { tidyReview } from '../lib/plaidSync'
 
 const GROUP_NAMES = {
   needs: { ru: 'Нужное', en: 'Needs', es: 'Necesidades', fr: 'Essentiel' },
@@ -22,6 +23,18 @@ export default function ReviewScreen() {
   const { user, setUser, context, t, lang } = useApp()
   const version = useDataVersion()
   const [rows, setRows] = useState(null)
+
+  const [tidying, setTidying] = useState(!user?.user_metadata?.review_tidied_v1)
+  // First visit: sort out lines imported before the review rules improved.
+  useEffect(() => {
+    if (!user || user.user_metadata?.review_tidied_v1) return
+    tidyReview()
+      .then(() => db.getSession())
+      .then((u) => { if (u) setUser(u) })
+      .catch(() => {})
+      .finally(() => { db.notifyChange(); setTidying(false) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id])
 
   useEffect(() => {
     if (!user) return
@@ -53,9 +66,9 @@ export default function ReviewScreen() {
     <div className="flex flex-col min-h-[100svh] max-w-app mx-auto w-full">
       <TopBar title={t('review.title')} subtitle={t('review.subtitle')} />
       <div className="flex-1 px-4 py-4 space-y-3">
-        {rows === null && <p className="text-sm text-muted text-center py-10">{t('common.loading')}</p>}
-        {rows?.length === 0 && <EmptyState icon={PartyPopper} title={t('review.emptyTitle')} subtitle={t('review.emptyBody')} />}
-        {(rows || []).map((row) => (
+        {(rows === null || tidying) && <p className="text-sm text-muted text-center py-10">{t('common.loading')}</p>}
+        {!tidying && rows?.length === 0 && <EmptyState icon={PartyPopper} title={t('review.emptyTitle')} subtitle={t('review.emptyBody')} />}
+        {!tidying && (rows || []).map((row) => (
           <ReviewCard key={row.id} row={row} lang={lang} t={t} onResolve={(v) => resolve(row, v)} />
         ))}
       </div>

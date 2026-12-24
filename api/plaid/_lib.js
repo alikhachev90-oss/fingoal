@@ -144,6 +144,7 @@ export async function syncItem(supabase, plaid, item) {
   await aiDecode(mappedRows.filter(({ m }) => m.unclear && m.group !== 'income').map(({ m }) => m), meta.lang || 'ru')
 
   const fresh = []
+  const plain = []
   for (const { raw, m } of mappedRows) {
     const row = {
       user_id: item.user_id,
@@ -172,11 +173,20 @@ export async function syncItem(supabase, plaid, item) {
         continue
       }
     }
-    const { data: ins, error: insErr } = await supabase.from('transactions').upsert(row, { onConflict: 'user_id,external_id', ignoreDuplicates: true }).select('id')
+    plain.push({ row, pending: m.pending })
+  }
+  // Everything else in a few big writes — one request per row ran past the
+  // function's time limit on a first sync with two months of history.
+  for (let i = 0; i < plain.length; i += 200) {
+    const chunk = plain.slice(i, i + 200)
+    const { data: ins, error: insErr } = await supabase.from('transactions')
+      .upsert(chunk.map((c) => c.row), { onConflict: 'user_id,external_id', ignoreDuplicates: true })
+      .select('external_id')
     // A failed write must not move the cursor on, or the operation is lost:
     // stop here, and the next sync gets the same batch again.
     if (insErr) throw new Error(`save_failed: ${insErr.message}`)
-    if (ins?.length) fresh.push({ ...row, pending: m.pending })
+    const insertedIds = new Set((ins || []).map((r) => r.external_id))
+    for (const c of chunk) if (insertedIds.has(c.row.external_id)) fresh.push({ ...c.row, pending: c.pending })
   }
   for (const raw of modified) {
     const m = mapPlaidTransaction(raw)
@@ -185,9 +195,8 @@ export async function syncItem(supabase, plaid, item) {
     // Category and name only while the person hasn't sorted it out themselves.
     await supabase.from('transactions').update({ comment: m.comment, group: m.group, category_key: m.category_key, sub: m.sub }).eq('user_id', item.user_id).eq('external_id', raw.transaction_id).eq('needs_review', true)
   }
-  for (const r of removed) {
-    await supabase.from('transactions').delete().eq('user_id', item.user_id).eq('external_id', r.transaction_id)
-  }
+  const removedIds = removed.map((r) => r.transaction_id).filter(Boolean)
+  if (removedIds.length) await supabase.from('transactions').delete().eq('user_id', item.user_id).in('external_id', removedIds)
 
   await supabase.from('bank_items').update({ cursor, last_synced_at: new Date().toISOString(), status: 'ok' }).eq('item_id', item.item_id)
   item.cursor = cursor
@@ -202,39 +211,44 @@ export async function syncItem(supabase, plaid, item) {
 const AI_MODEL = 'claude-haiku-5-5'
 const LANG_NAMES = { ru: 'Russian', en: 'English', es: 'Spanish', fr: 'French' }
 
-async function aiDecode(rows, lang) {
+export async function aiDecode(rows, lang) {
   if (!rows.length || !process.env.ANTHROPIC_API_KEY) return
-  const batch = rows.slice(0, 40)
   const tree = categoryTree()
   const allowed = []
   for (const group of ['needs', 'wants', 'savings']) for (const c of tree[group] || []) allowed.push(`${group}:${c.key}`)
-  const list = batch.map((r, i) => `${i}. "${r.bank_name}" — $${Number(r.amount).toFixed(2)}`).join('\n')
-  try {
-    const client = new Anthropic({ timeout: 12000, maxRetries: 0 })
-    const msg = await client.messages.create({
-      model: AI_MODEL,
-      max_tokens: 1500,
-      messages: [{
-        role: 'user',
-        content: `These are US bank card statement lines (cryptic merchant descriptors). For each, say in plain ${LANG_NAMES[lang] || 'Russian'} what the place most likely is, in 2–5 words (e.g. "Joe's Coffee — кофейня", "Walmart — супермаркет"), and pick the best category from this list: ${allowed.join(', ')}.\nIf you genuinely can't tell, use what = "" and category = "".\nAnswer with JSON only: [{"i":0,"what":"...","category":"group:key"}]\n\n${list}`,
-      }],
-    })
-    const text = (msg.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('')
-    const json = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1))
-    for (const g of Array.isArray(json) ? json : []) {
-      const r = batch[Number(g.i)]
-      if (!r) continue
-      if (typeof g.what === 'string' && g.what.trim()) r.comment = g.what.trim().slice(0, 80)
-      if (allowed.includes(g.category)) {
-        const [group, key] = g.category.split(':')
-        r.group = group
-        r.category_key = key
-        r.sub = null
+  const client = new Anthropic({ timeout: 15000, maxRetries: 0 })
+  const batches = []
+  for (let i = 0; i < Math.min(rows.length, 80); i += 20) batches.push(rows.slice(i, i + 20))
+  await Promise.all(batches.map(async (batch) => {
+    const list = batch.map((r, i) => `${i}. "${r.bank_name || r.comment}" — $${Number(r.amount).toFixed(2)}`).join('\n')
+    try {
+      const msg = await client.messages.create({
+        model: AI_MODEL,
+        max_tokens: 4000,
+        messages: [{
+          role: 'user',
+          content: `These are US bank card statement lines (cryptic merchant descriptors). For each, say in plain ${LANG_NAMES[lang] || 'Russian'} what the place most likely is, in 2–5 words (e.g. "Joe's Coffee — кофейня", "Walmart — супермаркет", "Zelle — перевод Константину"), and pick the best category from this list: ${allowed.join(', ')}.\nIf you genuinely can't tell, use what = "" and category = "".\nAnswer with a JSON array only, no other text: [{"i":0,"what":"...","category":"group:key"}]\n\n${list}`,
+        }],
+      })
+      const text = (msg.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('')
+      // One object at a time, so a cut-off answer still yields what came through.
+      for (const part of text.match(/\{[^{}]*\}/g) || []) {
+        let g
+        try { g = JSON.parse(part) } catch { continue }
+        const r = batch[Number(g.i)]
+        if (!r) continue
+        if (typeof g.what === 'string' && g.what.trim()) r.comment = g.what.trim().slice(0, 80)
+        if (allowed.includes(g.category)) {
+          const [group, key] = g.category.split(':')
+          r.group = group
+          r.category_key = key
+          r.sub = null
+        }
       }
+    } catch (err) {
+      console.error('ai decode', String(err?.message || err).slice(0, 160))
     }
-  } catch (err) {
-    console.error('ai decode', String(err?.message || err).slice(0, 160))
-  }
+  }))
 }
 
 // ------------------------------------------------------------ push

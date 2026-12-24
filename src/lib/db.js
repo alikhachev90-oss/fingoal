@@ -284,7 +284,14 @@ async function deleteAccountImpl(userId, accountId) {
 }
 
 // ------------------------------------------------------------------- goals
-export async function listGoals(userId, context) {
+// Goals still being worked on. Closed ones (completed_at set) stay in the
+// table for the "achieved" list but drop out of plans, reminders and pushes.
+export async function listGoals(userId, context, { includeCompleted = false } = {}) {
+  const all = await listAllGoals(userId, context)
+  return includeCompleted ? all : all.filter((g) => !g.completed_at)
+}
+
+async function listAllGoals(userId, context) {
   if (supabaseEnabled) {
     const { data, error } = await supabase.from('goals').select('*').eq('user_id', userId).eq('context', context).order('priority')
     if (error) throw error
@@ -294,6 +301,20 @@ export async function listGoals(userId, context) {
   return db.goals
     .filter((g) => g.user_id === userId && g.context === context)
     .sort((a, b) => a.priority - b.priority)
+}
+
+async function setGoalCompletedImpl(userId, goalId, done) {
+  const patch = { completed_at: done ? new Date().toISOString() : null }
+  if (supabaseEnabled) {
+    const { data, error } = await supabase.from('goals').update(patch).eq('user_id', userId).eq('id', goalId).select().single()
+    if (error) throw error
+    return data
+  }
+  const db = loadMock()
+  const idx = db.goals.findIndex((g) => g.id === goalId && g.user_id === userId)
+  if (idx >= 0) db.goals[idx] = { ...db.goals[idx], ...patch }
+  saveMock(db)
+  return db.goals[idx]
 }
 
 // True when Postgres/PostgREST rejected the write because the table has no
@@ -684,6 +705,12 @@ export async function addTransaction(...args) {
 
 export async function updateTransactions(...args) {
   const result = await updateTransactionsImpl(...args)
+  notifyChange()
+  return result
+}
+
+export async function setGoalCompleted(...args) {
+  const result = await setGoalCompletedImpl(...args)
   notifyChange()
   return result
 }

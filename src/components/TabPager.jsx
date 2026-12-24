@@ -70,7 +70,11 @@ export default function TabPager() {
   // and then kept — it is what stops the page you just swiped to from
   // flashing its "Загрузка" state, because it was already loaded behind the
   // one you were looking at.
-  const [mounted, setMounted] = useState(() => new Set([index]))
+  const [mountedState, setMounted] = useState(() => new Set([index]))
+  // The tab being shown always renders, even when it was reached by a tap in
+  // the bottom bar two places away — before, only the neighbours were added,
+  // so that tab stayed blank until you swiped next to it and back.
+  const mounted = mountedState.has(index) ? mountedState : new Set([...mountedState, index])
   function keepAlive(...indices) {
     setMounted((prev) => {
       const wanted = indices.filter((i) => !prev.has(i))
@@ -137,6 +141,7 @@ export default function TabPager() {
     // browser is idle again.
     const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 200))
     const cancel = window.cancelIdleCallback || clearTimeout
+    keepAlive(index)
     const handle = idle(() => keepAlive(step(index - 1), step(index + 1)), { timeout: 600 })
     return () => cancel(handle)
     // eslint-disable-next-line react-hooks/exhaustive-deps

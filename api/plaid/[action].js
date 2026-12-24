@@ -1,4 +1,4 @@
-import { getPlaid, getSupabase, authUser, plaidConfigured, encryptToken, decryptToken, ensureAppAccounts, syncItem, notifyNewTransactions, plaidErrorInfo, localDay, tokenEnvMismatch } from './_lib.js'
+import { getPlaid, getSupabase, authUser, plaidConfigured, encryptToken, decryptToken, ensureAppAccounts, syncItem, notifyNewTransactions, plaidErrorInfo, localDay, tokenEnvMismatch, aiDecode } from './_lib.js'
 
 const STALE_ENV_STATUS = 'error: test bank from another mode — remove it and link again'
 
@@ -118,6 +118,29 @@ export default async function handler(req, res) {
         }
       }
       return res.status(200).json({ ok: errors.length === 0, added, errors })
+    }
+
+    // One-time clean-up of lines imported before the review rules got
+    // smarter: stores Plaid did name leave the list, the rest get an AI guess
+    // to confirm. Runs once per account.
+    if (action === 'tidy-review') {
+      const meta = user.user_metadata || {}
+      if (meta.review_tidied_v1) return res.status(200).json({ ok: true, skipped: true })
+      const { data: rows } = await supabase.from('transactions').select('id,amount,comment,bank_name,group,category_key,sub').eq('user_id', user.id).eq('needs_review', true).limit(400)
+      const cryptic = /\d|^(purchase|checkcard|mobile purchase|pos |debit|zelle)|des:|\*/i
+      const clear = []
+      const unclear = []
+      for (const r of rows || []) {
+        const named = r.comment && r.bank_name && r.comment !== r.bank_name
+        if (named || !cryptic.test(r.bank_name || r.comment || '')) clear.push(r.id)
+        else unclear.push(r)
+      }
+      if (clear.length) await supabase.from('transactions').update({ needs_review: false }).eq('user_id', user.id).in('id', clear)
+      await aiDecode(unclear, meta.lang || 'ru')
+      await Promise.all(unclear.map((r) => supabase.from('transactions').update({ comment: r.comment, group: r.group, category_key: r.category_key, sub: r.sub }).eq('id', r.id)))
+      const { data: u } = await supabase.auth.admin.getUserById(user.id)
+      await supabase.auth.admin.updateUserById(user.id, { user_metadata: { ...(u?.user?.user_metadata || meta), review_tidied_v1: true } })
+      return res.status(200).json({ ok: true, cleared: clear.length, decoded: unclear.length })
     }
 
     if (action === 'items') {
