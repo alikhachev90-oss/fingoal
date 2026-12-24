@@ -86,6 +86,20 @@ export function forecastGoal(goal, goalPlan, transactions, windowDays = 30, lang
     }
   }
 
+  if (goalPlan?.overdue) {
+    return {
+      actualPerDay,
+      projectedDate: null,
+      onTrack: false,
+      diffDays: 0,
+      message: tr(lang, {
+        ru: 'Срок цели уже прошёл — поставь новую дату в «Целях», и план пересчитается.',
+        en: 'The goal\'s deadline has passed — set a new date in Goals and the plan recalculates.',
+        es: 'La fecha de la meta ya pasó: pon una nueva en Metas y el plan se recalcula.',
+        fr: 'L’échéance est passée — choisis une nouvelle date dans Objectifs.',
+      }),
+    }
+  }
   const remaining = Math.max(0, goal.target_amount - (goal.saved_amount || 0))
   const projectedDays = Math.ceil(remaining / actualPerDay)
   const projectedDate = new Date(now.getTime() + projectedDays * 86400000)
@@ -138,7 +152,10 @@ export function detectRecurring(transactions) {
   for (const t of spending) {
     const amount = Number(t.amount || 0)
     if (!(amount > 0)) continue
-    const catKey = `${t.group}:${t.category_key}`
+    // Same place, not just same category: "Other $1,322 two months running"
+    // isn't a subscription, Spotify $6.99 every month is.
+    const place = String(t.comment || '').toLowerCase().replace(/[^a-z\u0400-\u04ff ]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' ')
+    const catKey = `${t.group}:${t.category_key}:${place}`
     if (!byCategory.has(catKey)) byCategory.set(catKey, [])
     const clusters = byCategory.get(catKey)
     const typical = (c) => c.amounts.reduce((s, v) => s + v, 0) / c.amounts.length
@@ -154,6 +171,7 @@ export function detectRecurring(transactions) {
         months: new Set([monthKey(t.date)]),
         group: t.group,
         category_key: t.category_key,
+        merchant: t.comment || '',
         lastDate: t.date,
         lastAmount: amount,
       })
@@ -174,6 +192,7 @@ export function detectRecurring(transactions) {
         amount: Math.round((c.lastAmount ?? typical) * 100) / 100,
         group: c.group,
         category_key: c.category_key,
+        merchant: c.merchant,
         count: c.amounts.length,
       })
     }

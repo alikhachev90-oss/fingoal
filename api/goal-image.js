@@ -20,7 +20,8 @@ export default async function handler(req, res) {
   const user = auth?.user
   if (!user) return res.status(401).json({ error: 'unauthorized' })
 
-  const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {}
+  let body = req.body || {}
+  if (typeof body === 'string') { try { body = JSON.parse(body) } catch { return res.status(400).json({ error: 'bad_request' }) } }
 
   if (req.method === 'DELETE') {
     const only = body.all ? null : String(body.goalId || '').replace(/[^a-zA-Z0-9-]/g, '')

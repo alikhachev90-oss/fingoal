@@ -365,7 +365,7 @@ export default function InsightsScreen() {
                   <div className="flex items-center gap-2.5 min-w-0">
                     <IconCircle icon={Radar} className="bg-wants/10 text-wants" size={32} iconSize={15} />
                     <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">{categoryLabel(item.group || 'wants', item.category_key, lang)}</p>
+                      <p className="text-sm font-medium truncate">{item.merchant || categoryLabel(item.group || 'wants', item.category_key, lang)}</p>
                       <p className="text-xs text-muted">{fmt(item.amount)} · {item.monthsCount} {t('radar.monthsSuffix')}</p>
                     </div>
                   </div>

@@ -2,9 +2,10 @@ import { useEffect, useState, useCallback } from 'react'
 import { usePlaidLink } from 'react-plaid-link'
 import { Landmark, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import TopBar from '../components/TopBar'
+import ConfirmDialog from '../components/ConfirmDialog'
 import { Card, Button, IconCircle } from '../components/UI'
 import { useApp } from '../context/AppContext'
-import { createLinkToken, exchangePublicToken, listBankItems, removeBankItem, syncBanks, markBankLinked } from '../lib/plaidSync'
+import { createLinkToken, exchangePublicToken, listBankItems, removeBankItem, syncBanks, markBankLinked, sandboxTestPurchase, bankBackendStatus, bankDebug } from '../lib/plaidSync'
 
 // Link a bank card: Plaid's own window opens, the person signs in on the
 // bank's side, and from then on transactions arrive by themselves.
@@ -16,8 +17,39 @@ export default function ConnectBankScreen() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
-  const refresh = useCallback(() => listBankItems().then(setItems).catch(() => setItems([])), [])
+  const [sandbox, setSandbox] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(null)
+  const [debug, setDebug] = useState(null)
+  const refresh = useCallback(() => {
+    bankDebug().then(setDebug).catch((e) => setDebug({ error: e.message }))
+    return listBankItems().then(setItems).catch(() => setItems([]))
+  }, [])
   useEffect(() => { refresh() }, [refresh])
+  useEffect(() => { bankBackendStatus().then((s) => setSandbox(s?.env === 'sandbox')) }, [])
+
+  async function testPurchase() {
+    setError('')
+    setBusy(true)
+    try {
+      const r = await sandboxTestPurchase()
+      setMessage(`${t('bank.testSent')}${r?.institution ? ` (${r.institution})` : ''}`)
+    } catch (e) {
+      setError(`${t('bank.testFailed')} (${e.message})`)
+      setBusy(false)
+      return
+    }
+    // Don't rely on Plaid's webhook alone: pull it ourselves a few times.
+    for (const wait of [15000, 30000, 45000]) {
+      await new Promise((r) => setTimeout(r, wait))
+      try {
+        const r = await syncBanks()
+        if (r.errors?.length) { setError(`${t('bank.error')} (${r.errors[0].error_code || r.errors[0].message})`); break }
+        if (r.added > 0) { setMessage(t('bank.synced', { n: r.added })); break }
+      } catch { /* try again */ }
+    }
+    await refresh()
+    setBusy(false)
+  }
 
   async function start() {
     setError('')
@@ -26,7 +58,7 @@ export default function ConnectBankScreen() {
     try {
       setLinkToken(await createLinkToken(lang))
     } catch (e) {
-      setError(e.message === 'plaid_not_configured' ? t('bank.notConfigured') : t('bank.error'))
+      setError(e.message === 'plaid_not_configured' ? t('bank.notConfigured') : `${t('bank.error')} (${e.message})`)
       setBusy(false)
     }
   }
@@ -37,8 +69,8 @@ export default function ConnectBankScreen() {
       markBankLinked()
       setMessage(t('bank.linked'))
       await refresh()
-    } catch {
-      setError(t('bank.error'))
+    } catch (e) {
+      setError(`${t('bank.error')} (${e.message})`)
     } finally {
       setBusy(false)
       setLinkToken(null)
@@ -54,7 +86,8 @@ export default function ConnectBankScreen() {
     setBusy(true)
     try {
       const r = await syncBanks()
-      setMessage(t('bank.synced', { n: r.added }))
+      if (r.errors?.length) setError(`${t('bank.error')} (${r.errors[0].error_code || r.errors[0].message})`)
+      else setMessage(t('bank.synced', { n: r.added }))
       await refresh()
     } catch {
       setError(t('bank.error'))
@@ -64,12 +97,16 @@ export default function ConnectBankScreen() {
   }
 
   async function remove(item) {
+    setError('')
     setBusy(true)
     try {
       await removeBankItem(item.item_id)
       await refresh()
+    } catch (e) {
+      setError(`${t('bank.error')} (${e.message})`)
     } finally {
       setBusy(false)
+      setConfirmRemove(null)
     }
   }
 
@@ -92,11 +129,11 @@ export default function ConnectBankScreen() {
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-sm truncate">{item.institution_name || t('bank.bank')}</p>
                 <p className="text-xs text-muted">
-                  {item.status === 'login_required' ? t('bank.relogin') : t('bank.accounts', { n: item.accounts })}
+                  {item.status === 'login_required' ? t('bank.relogin') : String(item.status || '').startsWith('error') ? item.status : t('bank.accounts', { n: item.accounts })}
                   {item.last_synced_at ? ` · ${new Date(item.last_synced_at).toLocaleString(lang)}` : ''}
                 </p>
               </div>
-              <button type="button" onClick={() => remove(item)} disabled={busy} aria-label={t('common.delete')} className="text-muted p-2"><Trash2 size={16} /></button>
+              <button type="button" onClick={() => setConfirmRemove(item)} disabled={busy} aria-label={t('common.delete')} className="text-muted p-2"><Trash2 size={16} /></button>
             </div>
           </Card>
         ))}
@@ -105,9 +142,28 @@ export default function ConnectBankScreen() {
         {(items || []).length > 0 && (
           <Button type="button" variant="secondary" icon={RefreshCw} disabled={busy} onClick={syncNow}>{t('bank.syncNow')}</Button>
         )}
+        {sandbox && (items || []).length > 0 && (
+          <Button type="button" variant="secondary" disabled={busy} onClick={testPurchase}>{t('bank.testPurchase')}</Button>
+        )}
         {message && <p className="text-xs text-savings">{message}</p>}
+        {debug && new URLSearchParams(window.location.search).has('debug') && (
+          <p className="text-[11px] text-muted leading-relaxed break-words">
+            {debug.error
+              ? `diag: ${debug.error}`
+              : `diag: ${debug.env} · banks ${debug.items?.length || 0} (${(debug.items || []).map((i) => `${i.institution || '?'}: ${i.status}${i.synced ? '' : ', not synced'}`).join('; ')}) · imported ${debug.imported} · push devices ${debug.push_devices}${debug.last_push ? ` · last push ${new Date(debug.last_push.at).toLocaleTimeString(lang)}: sent ${debug.last_push.sent}/${debug.last_push.devices}${debug.last_push.error ? ` (${debug.last_push.error})` : ''}` : ' · no push yet'}${debug.latest?.length ? ` · last: ${debug.latest.map((x) => `${x.date} ${x.amount} ${x.comment || ''}`).join(' | ')}` : ''}`}
+          </p>
+        )}
         {error && <p className="text-xs text-wants">{error}</p>}
       </div>
+      {confirmRemove && (
+        <ConfirmDialog
+          message={t('bank.removeConfirm', { bank: confirmRemove.institution_name || t('bank.bank') })}
+          confirmLabel={t('bank.remove')}
+          busy={busy}
+          onConfirm={() => remove(confirmRemove)}
+          onCancel={() => setConfirmRemove(null)}
+        />
+      )}
     </div>
   )
 }

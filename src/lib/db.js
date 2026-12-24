@@ -32,6 +32,7 @@ function uid() {
 // write announces itself; screens listen via useDataVersion() and reload.
 let changeTimer = 0
 export function notifyChange() {
+  txCache.clear()
   clearTimeout(changeTimer)
   changeTimer = setTimeout(() => window.dispatchEvent(new Event('fintera-data-changed')), 50)
 }
@@ -283,7 +284,14 @@ async function deleteAccountImpl(userId, accountId) {
 }
 
 // ------------------------------------------------------------------- goals
-export async function listGoals(userId, context) {
+// Goals still being worked on. Closed ones (completed_at set) stay in the
+// table for the "achieved" list but drop out of plans, reminders and pushes.
+export async function listGoals(userId, context, { includeCompleted = false } = {}) {
+  const all = await listAllGoals(userId, context)
+  return includeCompleted ? all : all.filter((g) => !g.completed_at)
+}
+
+async function listAllGoals(userId, context) {
   if (supabaseEnabled) {
     const { data, error } = await supabase.from('goals').select('*').eq('user_id', userId).eq('context', context).order('priority')
     if (error) throw error
@@ -293,6 +301,20 @@ export async function listGoals(userId, context) {
   return db.goals
     .filter((g) => g.user_id === userId && g.context === context)
     .sort((a, b) => a.priority - b.priority)
+}
+
+async function setGoalCompletedImpl(userId, goalId, done) {
+  const patch = { completed_at: done ? new Date().toISOString() : null }
+  if (supabaseEnabled) {
+    const { data, error } = await supabase.from('goals').update(patch).eq('user_id', userId).eq('id', goalId).select().single()
+    if (error) throw error
+    return data
+  }
+  const db = loadMock()
+  const idx = db.goals.findIndex((g) => g.id === goalId && g.user_id === userId)
+  if (idx >= 0) db.goals[idx] = { ...db.goals[idx], ...patch }
+  saveMock(db)
+  return db.goals[idx]
 }
 
 // True when Postgres/PostgREST rejected the write because the table has no
@@ -344,6 +366,7 @@ async function deleteGoalImpl(userId, goalId) {
 // "Delete all my data" used to clear only this browser, so everything came
 // back on the next sign-in. Wipe the rows in the database too.
 export async function deleteAllUserData(userId) {
+  txCache.clear()
   localStorage.removeItem(LS_KEY)
   localStorage.removeItem(LOCAL_LESSONS_KEY)
   if (!supabaseEnabled) return
@@ -351,8 +374,8 @@ export async function deleteAllUserData(userId) {
   // kept coming and goal photos stayed online.
   const { deleteStoredGoalImages } = await import('./goalVision')
   await deleteStoredGoalImages({ all: true })
-  await saveUserMeta(userId, { push_reminders: [], goal_images: {}, custom_categories: null, save_rate: null, save_rate_at: null, push_goal_last: null, push_fired: null }).catch(() => {})
-  const tables = ['transactions', 'goals', 'debts', 'accounts', 'checkins', 'context_settings', 'user_lessons', 'insights']
+  await saveUserMeta(userId, { push_reminders: [], goal_images: {}, custom_categories: null, save_rate: null, save_rate_at: null, push_goal_last: null, push_fired: null, merchant_rules: null }).catch(() => {})
+  const tables = ['transactions', 'goals', 'debts', 'accounts', 'checkins', 'context_settings', 'user_lessons', 'insights', 'recurring_bills', 'ious', 'merchant_rules']
   for (const table of tables) {
     const { error } = await supabase.from(table).delete().eq('user_id', userId)
     // A table the project doesn't have (or can't touch) must not abort the rest.
@@ -380,16 +403,45 @@ async function addToGoalSavingsImpl(userId, goalId, amount) {
 }
 
 // ------------------------------------------------------------- transactions
-export async function listTransactions(userId, context) {
-  if (supabaseEnabled) {
+// Supabase hands back at most 1000 rows per request, so a long history (a
+// linked bank adds a few hundred a month) is read page by page — otherwise
+// older operations would silently drop out of every total. Several screens
+// ask for the same list at once; they share one request, and any write
+// (notifyChange) starts the next read fresh.
+const TX_PAGE = 1000
+const TX_CACHE_MS = 15000
+const txCache = new Map()
+
+async function fetchAllTransactions(userId, context) {
+  const rows = []
+  for (let from = 0; ; from += TX_PAGE) {
     const { data, error } = await supabase
       .from('transactions')
       .select('*')
       .eq('user_id', userId)
       .eq('context', context)
       .order('date', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, from + TX_PAGE - 1)
     if (error) throw error
-    return data
+    rows.push(...(data || []))
+    if (!data || data.length < TX_PAGE) return rows
+  }
+}
+
+export async function listTransactions(userId, context) {
+  if (supabaseEnabled) {
+    const key = `${userId}|${context}`
+    const hit = txCache.get(key)
+    if (hit && Date.now() - hit.at < TX_CACHE_MS) return (await hit.promise).slice()
+    const promise = fetchAllTransactions(userId, context)
+    txCache.set(key, { at: Date.now(), promise })
+    try {
+      return (await promise).slice()
+    } catch (err) {
+      txCache.delete(key)
+      throw err
+    }
   }
   const db = loadMock()
   return db.transactions
@@ -416,6 +468,22 @@ async function addTransactionImpl(userId, context, tx) {
   return row
 }
 
+// Changes fields of existing operations (e.g. the person says what a bank
+// line was). Only the owner's rows match — row-level security on the server.
+async function updateTransactionsImpl(userId, ids, patch) {
+  if (!ids?.length) return []
+  if (supabaseEnabled) {
+    const { data, error } = await supabase.from('transactions').update(patch).eq('user_id', userId).in('id', ids).select()
+    if (error) throw error
+    return data
+  }
+  const db = loadMock()
+  const set = new Set(ids)
+  db.transactions = db.transactions.map((t) => (t.user_id === userId && set.has(t.id) ? { ...t, ...patch } : t))
+  saveMock(db)
+  return db.transactions.filter((t) => set.has(t.id))
+}
+
 // A transfer between two of the user's own accounts (e.g. cash -> debit card)
 // is recorded as two linked rows so both account balances stay correct and
 // neither leg is ever double-counted as real income/expense in reports.
@@ -440,6 +508,74 @@ async function addTransferImpl(userId, context, { fromAccountId, toAccountId, am
   const out = await addTransaction(userId, context, legs[0])
   const inn = await addTransaction(userId, context, legs[1])
   return [out, inn]
+}
+
+
+// ------------------------------------------------------- simple owned lists
+// Monthly payments (recurring_bills) and money between people (ious) are
+// plain per-person lists; the same small helpers serve both. Demo mode keeps
+// them in the mock store under the table's name.
+async function listOwned(table, userId, context, order = 'created_at') {
+  if (supabaseEnabled) {
+    let q = supabase.from(table).select('*').eq('user_id', userId)
+    if (context) q = q.eq('context', context)
+    const { data, error } = await q.order(order)
+    if (error) throw error
+    return data || []
+  }
+  const db = loadMock()
+  return (db[table] || []).filter((r) => r.user_id === userId && (!context || r.context === context))
+}
+
+async function saveOwned(table, userId, context, row) {
+  if (supabaseEnabled) {
+    // Update by id for edits (a partial patch like { id, paid_for } must not
+    // be treated as a whole new row), insert otherwise.
+    const { id, ...patch } = row
+    const { data, error } = id
+      ? await supabase.from(table).update(patch).eq('user_id', userId).eq('id', id).select().single()
+      : await supabase.from(table).insert({ ...patch, user_id: userId, context }).select().single()
+    if (error) throw error
+    return data
+  }
+  const db = loadMock()
+  const list = db[table] || []
+  const saved = row.id
+    ? { ...list.find((r) => r.id === row.id), ...row }
+    : { id: uid(), user_id: userId, context, created_at: new Date().toISOString(), ...row }
+  db[table] = row.id ? list.map((r) => (r.id === row.id ? saved : r)) : [...list, saved]
+  saveMock(db)
+  return saved
+}
+
+async function deleteOwned(table, userId, id) {
+  if (supabaseEnabled) {
+    const { error } = await supabase.from(table).delete().eq('user_id', userId).eq('id', id)
+    if (error) throw error
+    return
+  }
+  const db = loadMock()
+  db[table] = (db[table] || []).filter((r) => r.id !== id)
+  saveMock(db)
+}
+
+export const listBills = (userId, context) => listOwned('recurring_bills', userId, context, 'day')
+export async function saveBill(userId, context, row) { const r = await saveOwned('recurring_bills', userId, context, row); notifyChange(); return r }
+export async function deleteBill(userId, id) { await deleteOwned('recurring_bills', userId, id); notifyChange() }
+
+export const listIous = (userId, context) => listOwned('ious', userId, context, 'date')
+export async function saveIou(userId, context, row) { const r = await saveOwned('ious', userId, context, row); notifyChange(); return r }
+export async function deleteIou(userId, id) { await deleteOwned('ious', userId, id); notifyChange() }
+
+// Places the person taught the app ("SQ *JOES CF" = bread). The server reads
+// the same table when it imports a bank line.
+export async function saveMerchantRule(userId, placeKey, rule) {
+  if (!supabaseEnabled || !placeKey) return
+  const { error } = await supabase.from('merchant_rules').upsert({
+    user_id: userId, place_key: placeKey, comment: rule.comment, group: rule.group,
+    category_key: rule.category_key, sub: rule.sub || null, context: rule.context || null, updated_at: new Date().toISOString(),
+  })
+  if (error) throw error
 }
 
 // -------------------------------------------------------------------- streak
@@ -631,6 +767,18 @@ export async function addToGoalSavings(...args) {
 
 export async function addTransaction(...args) {
   const result = await addTransactionImpl(...args)
+  notifyChange()
+  return result
+}
+
+export async function updateTransactions(...args) {
+  const result = await updateTransactionsImpl(...args)
+  notifyChange()
+  return result
+}
+
+export async function setGoalCompleted(...args) {
+  const result = await setGoalCompletedImpl(...args)
   notifyChange()
   return result
 }

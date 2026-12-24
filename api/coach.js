@@ -113,7 +113,8 @@ export default async function handler(req, res) {
   const { data: auth } = await supabase.auth.getUser(token)
   if (!auth?.user) return res.status(401).json({ error: 'unauthorized' })
 
-  const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {}
+  let body = req.body || {}
+  if (typeof body === 'string') { try { body = JSON.parse(body) } catch { return res.status(400).json({ error: 'bad_request' }) } }
   const messages = Array.isArray(body.messages) ? body.messages : []
   if (!messages.length || messages[0].role !== 'user') return res.status(400).json({ error: 'bad_request' })
   if (messages.length > MAX_MESSAGES) return res.status(413).json({ error: 'conversation_too_long' })

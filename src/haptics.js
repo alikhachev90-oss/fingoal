@@ -31,17 +31,55 @@ function iosTick() {
   }
 }
 
+// Settings, per device: vibration on by default, the click sound off.
+export function getTapPrefs() {
+  try {
+    return { vibe: localStorage.getItem('tap_vibe') !== '0', sound: localStorage.getItem('tap_sound') === '1' }
+  } catch {
+    return { vibe: true, sound: false }
+  }
+}
+export function setTapPref(key, on) {
+  try { localStorage.setItem(key === 'vibe' ? 'tap_vibe' : 'tap_sound', on ? '1' : '0') } catch { /* private mode */ }
+}
+
+// A short soft "tick", made on the spot (no sound file to download).
+let audio = null
+function clickSound() {
+  const AC = window.AudioContext || window.webkitAudioContext
+  if (!AC) return
+  audio ||= new AC()
+  if (audio.state === 'suspended') audio.resume()
+  const now = audio.currentTime
+  const osc = audio.createOscillator()
+  const gain = audio.createGain()
+  osc.type = 'triangle'
+  osc.frequency.setValueAtTime(1800, now)
+  osc.frequency.exponentialRampToValueAtTime(600, now + 0.03)
+  gain.gain.setValueAtTime(0.12, now)
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05)
+  osc.connect(gain).connect(audio.destination)
+  osc.start(now)
+  osc.stop(now + 0.06)
+}
+
 let last = 0
-export function haptic() {
+export function haptic({ force = false } = {}) {
   // A label forwards its click to its input; one tap, one tick.
   const now = performance.now()
   if (now - last < 60) return
   last = now
-  try {
-    if (typeof navigator.vibrate === 'function') navigator.vibrate(10)
-    else iosTick()
-  } catch {
-    // No haptics on this device — nothing to do.
+  const prefs = getTapPrefs()
+  if (prefs.vibe || force) {
+    try {
+      if (typeof navigator.vibrate === 'function') navigator.vibrate(10)
+      else iosTick()
+    } catch {
+      // No haptics on this device — nothing to do.
+    }
+  }
+  if (prefs.sound) {
+    try { clickSound() } catch { /* no audio */ }
   }
 }
 

@@ -20,6 +20,10 @@ export const createLinkToken = (lang) => call('link-token', { lang }).then((d) =
 export const exchangePublicToken = (publicToken, institutionName) => call('exchange', { public_token: publicToken, institution_name: institutionName })
 export const listBankItems = () => call('items').then((d) => d.items || [])
 export const removeBankItem = (itemId) => call('remove', { item_id: itemId })
+export const sandboxTestPurchase = () => call('sandbox-test')
+export const bankDebug = () => call('debug')
+export const tidyReview = () => call('tidy-review')
+export const bankBackendStatus = () => fetch('/api/plaid/status').then((r) => r.json()).catch(() => ({}))
 
 const LAST_SYNC_KEY = 'fintera_bank_last_sync'
 
@@ -28,7 +32,9 @@ const LAST_SYNC_KEY = 'fintera_bank_last_sync'
 export async function syncBanks() {
   const result = await call('sync')
   try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())) } catch { /* ignore */ }
-  if (result.added > 0) notifyChange()
+  // The server may have imported operations on its own (bank webhook) since
+  // the screens last loaded — let them reload either way.
+  notifyChange()
   return result
 }
 

@@ -44,7 +44,8 @@ const DETAILED_MAP = {
   MEDICAL_DENTAL_CARE: { group: 'needs', key: 'health' },
   MEDICAL_PHARMACIES_AND_SUPPLEMENTS: { group: 'needs', key: 'health', sub: 'medicine' },
 
-  GENERAL_SERVICES_INSURANCE: { group: 'needs', key: 'health', sub: 'insurance' },
+  // Plaid doesn't say which insurance (car, health, renters) — ask the person.
+  GENERAL_SERVICES_INSURANCE: { group: 'needs', key: 'other', ask: true },
 
   TRANSFER_OUT_SAVINGS: { group: 'savings', key: 'emergency' },
   TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS: { group: 'savings', key: 'investments' },
@@ -65,6 +66,8 @@ const PRIMARY_MAP = {
   BANK_FEES: { group: 'needs', key: 'other' },
 }
 
+const GROCERS = ['costco', 'walmart', 'trader joe', 'whole foods', 'ralphs', 'vons', 'aldi', 'safeway', 'kroger', 'smart & final', 'smart and final', 'food 4 less', 'sprouts', 'albertsons', 'stater bros', 'h mart', 'northgate', 'superior grocers', 'grocery outlet', '99 ranch', 'erewhon', 'gelson']
+
 // Money moving between your own accounts, or paying off a card whose
 // purchases are already counted — importing these would double-count.
 const SKIP_DETAILED = new Set([
@@ -81,13 +84,18 @@ const SKIP_DETAILED = new Set([
 export function mapPlaidTransaction(tx) {
   if (!tx || tx.amount === undefined || tx.amount === 0) return null
   const pfc = tx.personal_finance_category || {}
-  if (SKIP_DETAILED.has(pfc.detailed)) return null
+  // Zelle, Venmo and the like go to other people — a client paying, rent going
+  // out — even when the bank files them as an "account transfer".
+  const peer = /\b(zelle|venmo|cash app|cashapp|paypal|apple cash)\b/i.test(`${tx.name || ''} ${tx.merchant_name || ''}`)
+  if (SKIP_DETAILED.has(pfc.detailed) && !(peer && pfc.detailed !== 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT')) return null
   const base = {
     date: tx.authorized_date || tx.date,
     comment: tx.merchant_name || tx.name || '',
+    bank_name: tx.name || tx.merchant_name || '',
     sub: null,
     external_id: tx.transaction_id,
     pending: Boolean(tx.pending),
+    unclear: false,
   }
   if (tx.amount < 0) {
     // Money in: pay, a refund, money from someone. Other inflows are skipped.
@@ -97,11 +105,27 @@ export function mapPlaidTransaction(tx) {
         : ['INCOME_DIVIDENDS', 'INCOME_INTEREST_EARNED', 'INCOME_RENTAL'].includes(pfc.detailed) ? 'passive' : 'other'
       return { ...base, amount: -tx.amount, group: 'income', category_key: key }
     }
-    if (pfc.primary === 'TRANSFER_IN') return { ...base, amount: -tx.amount, group: 'income', category_key: 'transfer' }
-    if (pfc.detailed && pfc.detailed.includes('REFUND')) return { ...base, amount: -tx.amount, group: 'income', category_key: 'refund' }
-    return null
+    if (pfc.primary === 'TRANSFER_IN' || peer) return { ...base, amount: -tx.amount, group: 'income', category_key: 'transfer' }
+    // Anything else coming back (a store refund, a reversed fee) arrives
+    // under the original purchase's category. It isn't income: it takes the
+    // purchase back, so it lowers spending in that category.
+    const back = DETAILED_MAP[pfc.detailed] || PRIMARY_MAP[pfc.primary] || { group: 'wants', key: 'other' }
+    if (back.group === 'savings') return { ...base, amount: -tx.amount, group: 'income', category_key: 'refund' }
+    return { ...base, amount: tx.amount, group: back.group, category_key: back.key, sub: back.sub || null, refund: true }
   }
   if (pfc.primary === 'TRANSFER_IN') return null
-  const mapped = DETAILED_MAP[pfc.detailed] || PRIMARY_MAP[pfc.primary] || { group: 'wants', key: 'other' }
-  return { ...base, amount: tx.amount, group: mapped.group, category_key: mapped.key, sub: mapped.sub || null }
+  if (peer && pfc.primary === 'TRANSFER_OUT') {
+    return { ...base, amount: tx.amount, group: 'wants', category_key: 'other', unclear: true }
+  }
+  // Warehouse and grocery chains come through as "general merchandise", which
+  // filed a Costco food run as a want. By name they're groceries.
+  const store = String(tx.merchant_name || tx.name || '').toLowerCase()
+  const grocer = GROCERS.find((g) => store.includes(g))
+  const known = (grocer && { group: 'needs', key: 'groceries' }) || DETAILED_MAP[pfc.detailed] || PRIMARY_MAP[pfc.primary]
+  const mapped = known || { group: 'wants', key: 'other' }
+  // Worth asking the person only when Plaid couldn't name the place or isn't
+  // sure what it is. A known store (Amazon, Costco) filed under "other" is
+  // fine as it is — asking about every one of those is just noise.
+  const unclear = !tx.merchant_name || ['LOW', 'UNKNOWN'].includes(pfc.confidence_level) || Boolean(mapped.ask)
+  return { ...base, amount: tx.amount, group: mapped.group, category_key: mapped.key, sub: mapped.sub || null, unclear }
 }

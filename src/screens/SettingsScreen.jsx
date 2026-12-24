@@ -12,6 +12,7 @@ import { enablePushNotifications, disablePushNotifications, isPushEnabled, pushS
 import { pushBackendEnabled } from '../lib/pushClient'
 import { BACKGROUNDS } from '../lib/backgrounds'
 import ConfirmDialog from '../components/ConfirmDialog'
+import { getTapPrefs, setTapPref } from '../haptics'
 import CountrySelect from '../components/CountrySelect'
 import * as db from '../lib/db'
 import { supabaseEnabled } from '../lib/supabaseClient'
@@ -194,6 +195,8 @@ export default function SettingsScreen() {
           </div>
         </Card>
 
+        <TapSettings t={t} />
+
         <Card className="!p-3.5 space-y-3">
           <p className="text-xs font-bold tracking-wide text-muted uppercase">{t('settings.appearance')}</p>
           <div>
@@ -348,5 +351,27 @@ export default function SettingsScreen() {
         </Card>
       </div>
     </div>
+  )
+}
+
+// Feedback on every tap: a short vibration and/or a soft click sound.
+function TapSettings({ t }) {
+  const [prefs, setPrefs] = useState(getTapPrefs)
+  function flip(key) {
+    const on = !prefs[key]
+    setTapPref(key, on)
+    setPrefs({ ...prefs, [key]: on })
+  }
+  return (
+    <Card className="!p-3.5 space-y-2.5">
+      <p className="text-xs font-bold tracking-wide text-muted uppercase">{t('settings.tapTitle')}</p>
+      {[['vibe', t('settings.tapVibe')], ['sound', t('settings.tapSound')]].map(([key, label]) => (
+        <label key={key} className="flex items-center justify-between gap-3 text-sm py-1">
+          <span>{label}</span>
+          <input type="checkbox" role="switch" checked={prefs[key]} onChange={() => flip(key)} className="w-5 h-5 accent-[rgb(var(--color-primary))]" />
+        </label>
+      ))}
+      <p className="text-[11px] text-muted leading-relaxed">{t('settings.tapNote')}</p>
+    </Card>
   )
 }

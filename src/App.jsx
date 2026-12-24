@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AppProvider, useApp } from './context/AppContext'
 import { getBackground } from './lib/backgrounds'
@@ -10,14 +10,36 @@ import { computeGoalPlan, deriveMonthlyIncome } from './lib/finance'
 import * as db from './lib/db'
 import AuthScreen from './screens/AuthScreen'
 import OnboardingScreen from './screens/OnboardingScreen'
-import TaxEstimateScreen from './screens/TaxEstimateScreen'
-import ReportScreen from './screens/ReportScreen'
-import ConnectBankScreen from './screens/ConnectBankScreen'
-import AccountsScreen from './screens/AccountsScreen'
-import SettingsScreen from './screens/SettingsScreen'
-import DebtsScreen from './screens/DebtsScreen'
-import EarnScreen from './screens/EarnScreen'
-import CoachScreen from './screens/CoachScreen'
+// Screens reached from a menu load on first visit, so opening the app only
+// downloads what the main tabs need. If the app was open across a deploy, the
+// old file is gone: reload onto the new build (at most once a minute, so a
+// real outage can't loop) instead of showing an empty screen.
+function lazyScreen(load) {
+  return lazy(() => load().catch((err) => {
+    let recent = false
+    try {
+      recent = Date.now() - Number(sessionStorage.getItem('fintera_chunk_reload') || 0) < 60000
+      if (!recent) sessionStorage.setItem('fintera_chunk_reload', String(Date.now()))
+    } catch { /* ignore */ }
+    if (recent) throw err
+    window.location.reload()
+    return new Promise(() => {})
+  }))
+}
+const TaxEstimateScreen = lazyScreen(() => import('./screens/TaxEstimateScreen'))
+const ReportScreen = lazyScreen(() => import('./screens/ReportScreen'))
+const ConnectBankScreen = lazyScreen(() => import('./screens/ConnectBankScreen'))
+const AccountsScreen = lazyScreen(() => import('./screens/AccountsScreen'))
+const SettingsScreen = lazyScreen(() => import('./screens/SettingsScreen'))
+const DebtsScreen = lazyScreen(() => import('./screens/DebtsScreen'))
+const EarnScreen = lazyScreen(() => import('./screens/EarnScreen'))
+const CoachScreen = lazyScreen(() => import('./screens/CoachScreen'))
+const ReviewScreen = lazyScreen(() => import('./screens/ReviewScreen'))
+const BillsScreen = lazyScreen(() => import('./screens/BillsScreen'))
+const IousScreen = lazyScreen(() => import('./screens/IousScreen'))
+const InsightsScreen = lazyScreen(() => import('./screens/InsightsScreen'))
+const LessonsScreen = lazyScreen(() => import('./screens/LessonsScreen'))
+const TransactionsScreen = lazyScreen(() => import('./screens/TransactionsScreen'))
 import FeedbackButton from './components/FeedbackButton'
 import TabPager from './components/TabPager'
 import BottomNav from './components/BottomNav'
@@ -96,16 +118,22 @@ function RequireAuth({ children }) {
   return children
 }
 
+function RouteLoading() {
+  const { t } = useApp()
+  return <div className="min-h-[100svh] flex items-center justify-center text-muted">{t('common.loading')}</div>
+}
+
 function Shell() {
   return (
     <>
     <ReminderWatcher />
     <GoalReminderWatcher />
     <FeedbackButton />
+    <Suspense fallback={<RouteLoading />}>
     <Routes>
       <Route path="/auth" element={<AuthScreen />} />
       <Route path="/onboarding" element={<RequireAuth><OnboardingScreen /></RequireAuth>} />
-      {['/dashboard', '/entry', '/goals', '/insights', '/lessons'].map((path) => (
+      {['/dashboard', '/history', '/entry', '/goals', '/more'].map((path) => (
         <Route key={path} path={path} element={<RequireAuth><TabPager /></RequireAuth>} />
       ))}
       <Route path="/taxes" element={<RequireAuth><TaxEstimateScreen /></RequireAuth>} />
@@ -116,8 +144,15 @@ function Shell() {
       <Route path="/debts" element={<RequireAuth><DebtsScreen /></RequireAuth>} />
       <Route path="/earn" element={<RequireAuth><EarnScreen /></RequireAuth>} />
       <Route path="/coach" element={<RequireAuth><CoachScreen /></RequireAuth>} />
+      <Route path="/review" element={<RequireAuth><ReviewScreen /></RequireAuth>} />
+      <Route path="/bills" element={<RequireAuth><BillsScreen /></RequireAuth>} />
+      <Route path="/insights" element={<RequireAuth><InsightsScreen /></RequireAuth>} />
+      <Route path="/lessons" element={<RequireAuth><LessonsScreen /></RequireAuth>} />
+      <Route path="/transactions" element={<RequireAuth><TransactionsScreen /></RequireAuth>} />
+      <Route path="/ious" element={<RequireAuth><IousScreen /></RequireAuth>} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>
+    </Suspense>
     {/* One bar for the whole app: it outlives route changes, so it can
         glide away when you go deeper and glide back when you return. */}
     <BottomNav />

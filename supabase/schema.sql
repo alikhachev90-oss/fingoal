@@ -125,3 +125,29 @@ create policy "owner rw" on user_lessons for all using (auth.uid() = user_id) wi
 -- lessons table is shared reference content, readable by any authenticated user
 alter table lessons enable row level security;
 create policy "read all" on lessons for select using (auth.role() = 'authenticated');
+
+-- Bank lines the app couldn't name: the bank's raw text, and whether the
+-- person still needs to say what it was (Review screen).
+alter table transactions add column if not exists bank_name text;
+alter table transactions add column if not exists needs_review boolean not null default false;
+create index if not exists transactions_review_idx on transactions(user_id) where needs_review;
+
+-- Goals reached (closed) — kept for the achieved list.
+alter table goals add column if not exists completed_at timestamptz;
+
+-- Monthly payments with reminder days, money between people, learned places.
+create table if not exists recurring_bills (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade, context app_context not null default 'personal', name text not null, amount numeric not null default 0, day int not null check (day between 1 and 31), lead_days int[] not null default '{7,1,0}', remind_time text not null default '10:00', paid_for text, created_at timestamptz not null default now());
+create table if not exists ious (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade, context app_context not null default 'personal', direction text not null check (direction in ('owe','owed')), who text not null, amount numeric not null, note text, date date not null default current_date, due_date date, settled_at timestamptz, created_at timestamptz not null default now());
+create table if not exists merchant_rules (user_id uuid not null references auth.users(id) on delete cascade, place_key text not null, comment text, "group" text not null, category_key text not null, sub text, updated_at timestamptz not null default now(), primary key (user_id, place_key));
+alter table recurring_bills enable row level security;
+alter table ious enable row level security;
+alter table merchant_rules enable row level security;
+create policy "owner rw" on recurring_bills for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "owner rw" on ious for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "owner rw" on merchant_rules for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- 2026-12-23: business/personal per place, real bank balances
+alter table merchant_rules add column if not exists context text;
+alter table accounts add column if not exists bank_balance numeric;
+alter table accounts add column if not exists bank_available numeric;
+alter table accounts add column if not exists balance_at timestamptz;
