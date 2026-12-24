@@ -85,9 +85,11 @@ export function mapPlaidTransaction(tx) {
   const base = {
     date: tx.authorized_date || tx.date,
     comment: tx.merchant_name || tx.name || '',
+    bank_name: tx.name || tx.merchant_name || '',
     sub: null,
     external_id: tx.transaction_id,
     pending: Boolean(tx.pending),
+    unclear: false,
   }
   if (tx.amount < 0) {
     // Money in: pay, a refund, money from someone. Other inflows are skipped.
@@ -101,6 +103,10 @@ export function mapPlaidTransaction(tx) {
     return { ...base, amount: -tx.amount, group: 'income', category_key: 'refund' }
   }
   if (pfc.primary === 'TRANSFER_IN') return null
-  const mapped = DETAILED_MAP[pfc.detailed] || PRIMARY_MAP[pfc.primary] || { group: 'wants', key: 'other' }
-  return { ...base, amount: tx.amount, group: mapped.group, category_key: mapped.key, sub: mapped.sub || null }
+  const known = DETAILED_MAP[pfc.detailed] || PRIMARY_MAP[pfc.primary]
+  const mapped = known || { group: 'wants', key: 'other' }
+  // Worth asking the person: Plaid couldn't name the place, isn't sure of the
+  // category, or we had nowhere better to put it than "other".
+  const unclear = !tx.merchant_name || ['LOW', 'UNKNOWN'].includes(pfc.confidence_level) || !known || mapped.key === 'other'
+  return { ...base, amount: tx.amount, group: mapped.group, category_key: mapped.key, sub: mapped.sub || null, unclear }
 }

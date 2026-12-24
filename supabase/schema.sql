@@ -125,3 +125,9 @@ create policy "owner rw" on user_lessons for all using (auth.uid() = user_id) wi
 -- lessons table is shared reference content, readable by any authenticated user
 alter table lessons enable row level security;
 create policy "read all" on lessons for select using (auth.role() = 'authenticated');
+
+-- Bank lines the app couldn't name: the bank's raw text, and whether the
+-- person still needs to say what it was (Review screen).
+alter table transactions add column if not exists bank_name text;
+alter table transactions add column if not exists needs_review boolean not null default false;
+create index if not exists transactions_review_idx on transactions(user_id) where needs_review;

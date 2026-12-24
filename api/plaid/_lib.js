@@ -6,6 +6,9 @@ import { mapPlaidTransaction } from '../../src/lib/plaidCategoryMap.js'
 import { computeSafeToSpendToday, deriveMonthlyIncome } from '../../src/lib/finance.js'
 import { formatMoney } from '../../src/lib/money.js'
 import { tr } from '../../src/lib/tr.js'
+import { descriptorKey } from '../../src/lib/bankDescriptor.js'
+import { categoryTree } from '../../src/lib/categories.js'
+import Anthropic from '@anthropic-ai/sdk'
 
 // Server side of bank linking. Env: PLAID_CLIENT_ID, PLAID_SECRET, PLAID_ENV
 // ("sandbox" | "production"), plus the Supabase and push keys already set.
@@ -122,10 +125,26 @@ export async function syncItem(supabase, plaid, item) {
   }
 
   const accounts = item.accounts || {}
-  const fresh = []
+  // What the person already taught us about places ("SQ *JOES CF" = bread).
+  const { data: u } = added.length ? await supabase.auth.admin.getUserById(item.user_id) : { data: null }
+  const meta = u?.user?.user_metadata || {}
+  const rules = meta.merchant_rules || {}
+  const mappedRows = []
   for (const raw of added) {
     const m = mapPlaidTransaction(raw)
     if (!m) continue
+    const rule = rules[descriptorKey(m.bank_name)]
+    if (rule && m.group !== 'income') {
+      Object.assign(m, { comment: rule.comment || m.comment, group: rule.group, category_key: rule.category_key, sub: rule.sub || null, unclear: false })
+    }
+    mappedRows.push({ raw, m })
+  }
+  // Ones still unclear: let the AI read the bank's shorthand first, so the
+  // person mostly just confirms instead of typing.
+  await aiDecode(mappedRows.filter(({ m }) => m.unclear && m.group !== 'income').map(({ m }) => m), meta.lang || 'ru')
+
+  const fresh = []
+  for (const { raw, m } of mappedRows) {
     const row = {
       user_id: item.user_id,
       context: item.context || 'personal',
@@ -137,11 +156,21 @@ export async function syncItem(supabase, plaid, item) {
       sub: m.sub,
       account_id: accounts[raw.account_id] || null,
       external_id: m.external_id,
+      bank_name: m.bank_name || null,
+      needs_review: Boolean(m.unclear && m.group !== 'income'),
     }
     if (raw.pending_transaction_id) {
-      const { data: was, error: upErr } = await supabase.from('transactions').update(row).eq('user_id', item.user_id).eq('external_id', raw.pending_transaction_id).select('id')
+      // The pending charge became the posted one. If the person already said
+      // what it was, keep their words and category — only the numbers change.
+      const base = { amount: row.amount, date: row.date, account_id: row.account_id, external_id: row.external_id }
+      const { data: was, error: upErr } = await supabase.from('transactions').update(base).eq('user_id', item.user_id).eq('external_id', raw.pending_transaction_id).select('id,needs_review')
       if (upErr) throw new Error(`save_failed: ${upErr.message}`)
-      if (was?.length) continue
+      if (was?.length) {
+        if (was[0].needs_review) {
+          await supabase.from('transactions').update({ comment: row.comment, group: row.group, category_key: row.category_key, sub: row.sub, bank_name: row.bank_name, needs_review: row.needs_review }).eq('id', was[0].id)
+        }
+        continue
+      }
     }
     const { data: ins, error: insErr } = await supabase.from('transactions').upsert(row, { onConflict: 'user_id,external_id', ignoreDuplicates: true }).select('id')
     // A failed write must not move the cursor on, or the operation is lost:
@@ -152,7 +181,9 @@ export async function syncItem(supabase, plaid, item) {
   for (const raw of modified) {
     const m = mapPlaidTransaction(raw)
     if (!m) continue
-    await supabase.from('transactions').update({ amount: m.amount, date: m.date, comment: m.comment, group: m.group, category_key: m.category_key, sub: m.sub }).eq('user_id', item.user_id).eq('external_id', raw.transaction_id)
+    await supabase.from('transactions').update({ amount: m.amount, date: m.date }).eq('user_id', item.user_id).eq('external_id', raw.transaction_id)
+    // Category and name only while the person hasn't sorted it out themselves.
+    await supabase.from('transactions').update({ comment: m.comment, group: m.group, category_key: m.category_key, sub: m.sub }).eq('user_id', item.user_id).eq('external_id', raw.transaction_id).eq('needs_review', true)
   }
   for (const r of removed) {
     await supabase.from('transactions').delete().eq('user_id', item.user_id).eq('external_id', r.transaction_id)
@@ -162,6 +193,48 @@ export async function syncItem(supabase, plaid, item) {
   item.cursor = cursor
   // The first sync brings back weeks of history — no push for each of those.
   return firstSync ? [] : fresh
+}
+
+// ------------------------------------------------------------ AI decode
+// One short request for a whole batch: "SQ *JOES CF 4412, $6.20" → "Joe's
+// Coffee — кофейня", plus the category. Best-effort: no key, a slow answer or
+// anything odd just leaves the rows as they were.
+const AI_MODEL = 'claude-haiku-5-5'
+const LANG_NAMES = { ru: 'Russian', en: 'English', es: 'Spanish', fr: 'French' }
+
+async function aiDecode(rows, lang) {
+  if (!rows.length || !process.env.ANTHROPIC_API_KEY) return
+  const batch = rows.slice(0, 40)
+  const tree = categoryTree()
+  const allowed = []
+  for (const group of ['needs', 'wants', 'savings']) for (const c of tree[group] || []) allowed.push(`${group}:${c.key}`)
+  const list = batch.map((r, i) => `${i}. "${r.bank_name}" — $${Number(r.amount).toFixed(2)}`).join('\n')
+  try {
+    const client = new Anthropic({ timeout: 12000, maxRetries: 0 })
+    const msg = await client.messages.create({
+      model: AI_MODEL,
+      max_tokens: 1500,
+      messages: [{
+        role: 'user',
+        content: `These are US bank card statement lines (cryptic merchant descriptors). For each, say in plain ${LANG_NAMES[lang] || 'Russian'} what the place most likely is, in 2–5 words (e.g. "Joe's Coffee — кофейня", "Walmart — супермаркет"), and pick the best category from this list: ${allowed.join(', ')}.\nIf you genuinely can't tell, use what = "" and category = "".\nAnswer with JSON only: [{"i":0,"what":"...","category":"group:key"}]\n\n${list}`,
+      }],
+    })
+    const text = (msg.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('')
+    const json = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1))
+    for (const g of Array.isArray(json) ? json : []) {
+      const r = batch[Number(g.i)]
+      if (!r) continue
+      if (typeof g.what === 'string' && g.what.trim()) r.comment = g.what.trim().slice(0, 80)
+      if (allowed.includes(g.category)) {
+        const [group, key] = g.category.split(':')
+        r.group = group
+        r.category_key = key
+        r.sub = null
+      }
+    }
+  } catch (err) {
+    console.error('ai decode', String(err?.message || err).slice(0, 160))
+  }
 }
 
 // ------------------------------------------------------------ push
@@ -226,14 +299,20 @@ export async function notifyNewTransactions(supabase, userId, allRows) {
   for (const r of rows.slice(-5)) {
     const isIncome = r.group === 'income'
     const title = `${isIncome ? '+' : '−'}${money(r.amount)}${r.comment ? ` · ${r.comment}` : ''}`
-    const body = isIncome
+    const guessed = r.comment && r.comment !== r.bank_name
+    const ask = !r.needs_review
+      ? ''
+      : guessed
+        ? tr(lang, { ru: 'Это верно? Если нет — нажми и напиши, что купил, разложу сам. ', en: 'Is that right? If not, tap and say what it was — I’ll sort it. ', es: '¿Es correcto? Si no, toca y di qué fue: lo clasifico yo. ', fr: 'C’est bien ça ? Sinon, touche et dis ce que c’était — je classe. ' })
+        : tr(lang, { ru: 'Что это было? Нажми и напиши — разложу по категориям. ', en: 'What was this? Tap and say — I’ll file it. ', es: '¿Qué fue esto? Toca y dímelo: lo clasifico. ', fr: 'C’était quoi ? Touche et dis-le — je classe. ' })
+    const body = ask + (isIncome
       ? tr(lang, { ru: 'Пришли деньги — «сначала себе» отложи сразу.', en: 'Money came in — pay yourself first right away.', es: 'Entró dinero: págate primero ahora mismo.', fr: 'De l’argent est arrivé — paie-toi d’abord tout de suite.' })
       : leftToday === null
         ? tr(lang, { ru: 'Записано автоматически.', en: 'Logged automatically.', es: 'Registrado automáticamente.', fr: 'Noté automatiquement.' })
         : leftToday >= 0
           ? tr(lang, { ru: `На сегодня осталось ${money(leftToday)}.`, en: `${money(leftToday)} left for today.`, es: `Te quedan ${money(leftToday)} para hoy.`, fr: `Il reste ${money(leftToday)} pour aujourd’hui.` })
-          : tr(lang, { ru: `Сверх лимита на сегодня на ${money(-leftToday)}.`, en: `${money(-leftToday)} over today’s limit.`, es: `${money(-leftToday)} por encima del límite de hoy.`, fr: `${money(-leftToday)} au-dessus de la limite du jour.` })
-    const payload = JSON.stringify({ title, body, tag: `tx_${r.external_id}`, url: '/dashboard' })
+          : tr(lang, { ru: `Сверх лимита на сегодня на ${money(-leftToday)}.`, en: `${money(-leftToday)} over today’s limit.`, es: `${money(-leftToday)} por encima del límite de hoy.`, fr: `${money(-leftToday)} au-dessus de la limite du jour.` }))
+    const payload = JSON.stringify({ title, body, tag: `tx_${r.external_id}`, url: r.needs_review ? '/review' : '/dashboard' })
     await Promise.allSettled(subs.map(async (s) => {
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 3600, urgency: 'high' })

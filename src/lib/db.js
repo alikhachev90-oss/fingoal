@@ -447,6 +447,22 @@ async function addTransactionImpl(userId, context, tx) {
   return row
 }
 
+// Changes fields of existing operations (e.g. the person says what a bank
+// line was). Only the owner's rows match — row-level security on the server.
+async function updateTransactionsImpl(userId, ids, patch) {
+  if (!ids?.length) return []
+  if (supabaseEnabled) {
+    const { data, error } = await supabase.from('transactions').update(patch).eq('user_id', userId).in('id', ids).select()
+    if (error) throw error
+    return data
+  }
+  const db = loadMock()
+  const set = new Set(ids)
+  db.transactions = db.transactions.map((t) => (t.user_id === userId && set.has(t.id) ? { ...t, ...patch } : t))
+  saveMock(db)
+  return db.transactions.filter((t) => set.has(t.id))
+}
+
 // A transfer between two of the user's own accounts (e.g. cash -> debit card)
 // is recorded as two linked rows so both account balances stay correct and
 // neither leg is ever double-counted as real income/expense in reports.
@@ -662,6 +678,12 @@ export async function addToGoalSavings(...args) {
 
 export async function addTransaction(...args) {
   const result = await addTransactionImpl(...args)
+  notifyChange()
+  return result
+}
+
+export async function updateTransactions(...args) {
+  const result = await updateTransactionsImpl(...args)
   notifyChange()
   return result
 }

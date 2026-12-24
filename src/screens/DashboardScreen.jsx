@@ -5,7 +5,7 @@ import { billLabel } from '../lib/essentialBudget'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
-import { Flame, Wallet, ShieldCheck, TrendingDown, PiggyBank, ArrowRight, Target, Compass, ClipboardList, Settings, Landmark, CreditCard, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
+import { Flame, Wallet, ShieldCheck, TrendingDown, PiggyBank, ArrowRight, Target, Compass, ClipboardList, Settings, Landmark, CreditCard, ChevronLeft, ChevronRight, Sparkles, HelpCircle } from 'lucide-react'
 import DailyQuoteCard from '../components/DailyQuoteCard'
 import PathCard from '../components/PathCard'
 import { CoachLink } from './CoachScreen'
@@ -396,6 +396,8 @@ export default function DashboardScreen() {
     )
   }
 
+  const reviewCount = transactions.filter((x) => x.needs_review).length
+
   return (
     <div className="home-reference flex flex-col min-h-[100svh] max-w-app mx-auto w-full">
       <HabitTipModal tip={habitTip} lang={lang} onClose={closeHabitTip} />
@@ -431,6 +433,13 @@ export default function DashboardScreen() {
         </div>
       </header>
       <div className="dashboard-content flex-1 px-5 py-3 space-y-4">
+        {reviewCount > 0 && (
+          <Link to="/review" className="glass rounded-[18px] px-4 py-3 flex items-center gap-2.5 text-sm font-medium">
+            <HelpCircle size={18} className="text-wants shrink-0" />
+            <span className="flex-1">{t('review.banner', { n: reviewCount })}</span>
+            <ArrowRight size={16} className="text-muted" />
+          </Link>
+        )}
         <LearnCard onDashboardTour={() => setTourActive(true)} />
         <PathCard transactions={transactions} settings={settings} debts={debts} goals={goals} />
         <div data-tour="dash-coach"><CoachLink /></div>
