@@ -138,7 +138,10 @@ export function detectRecurring(transactions) {
   for (const t of spending) {
     const amount = Number(t.amount || 0)
     if (!(amount > 0)) continue
-    const catKey = `${t.group}:${t.category_key}`
+    // Same place, not just same category: "Other $1,322 two months running"
+    // isn't a subscription, Spotify $6.99 every month is.
+    const place = String(t.comment || '').toLowerCase().replace(/[^a-z\u0400-\u04ff ]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' ')
+    const catKey = `${t.group}:${t.category_key}:${place}`
     if (!byCategory.has(catKey)) byCategory.set(catKey, [])
     const clusters = byCategory.get(catKey)
     const typical = (c) => c.amounts.reduce((s, v) => s + v, 0) / c.amounts.length
@@ -154,6 +157,7 @@ export function detectRecurring(transactions) {
         months: new Set([monthKey(t.date)]),
         group: t.group,
         category_key: t.category_key,
+        merchant: t.comment || '',
         lastDate: t.date,
         lastAmount: amount,
       })
@@ -174,6 +178,7 @@ export function detectRecurring(transactions) {
         amount: Math.round((c.lastAmount ?? typical) * 100) / 100,
         group: c.group,
         category_key: c.category_key,
+        merchant: c.merchant,
         count: c.amounts.length,
       })
     }

@@ -57,10 +57,17 @@ export function daysBetween(from, to) {
 // profile: { monthlyIncome, monthlyNeeds }
 export function computeGoalPlan(goal, profile, today = new Date()) {
   const remaining = Math.max(0, goal.targetAmount - (goal.savedAmount || 0))
-  const daysLeft = daysBetween(today, goal.deadline)
-  const monthsLeft = daysLeft / 30
+  // A deadline that has already passed isn't "1 day left": dividing what's
+  // left by one day asked for $17,400 a month on a $580 gap. Past due, the
+  // plan is simply what's left, spread over the coming month, and the screen
+  // offers to move the date.
+  const dl = toDate(goal.deadline)
+  const overdue = Number.isFinite(dl.getTime()) && new Date(dl).setHours(0, 0, 0, 0) < new Date(today).setHours(0, 0, 0, 0)
+  const daysLeft = overdue ? 0 : daysBetween(today, goal.deadline)
+  const planDays = overdue ? 30 : daysLeft
+  const monthsLeft = planDays / 30
 
-  const perDay = remaining / daysLeft
+  const perDay = remaining / planDays
   const perMonth = remaining / monthsLeft
 
   const monthlyNeeds = profile.monthlyNeeds || 0
@@ -78,7 +85,7 @@ export function computeGoalPlan(goal, profile, today = new Date()) {
     const affordablePerDay = Math.max(0, currentDailyIncome - monthlyNeeds / 30)
     if (affordablePerDay > 0) {
       const neededDays = Math.ceil(remaining / affordablePerDay)
-      suggestedExtraDays = Math.max(0, neededDays - daysLeft)
+      suggestedExtraDays = Math.max(0, neededDays - planDays)
     }
   }
 
@@ -96,6 +103,7 @@ export function computeGoalPlan(goal, profile, today = new Date()) {
     hasGap,
     suggestedExtraDays,
     progressPct,
+    overdue,
   }
 }
 

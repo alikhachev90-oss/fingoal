@@ -66,6 +66,8 @@ const PRIMARY_MAP = {
   BANK_FEES: { group: 'needs', key: 'other' },
 }
 
+const GROCERS = ['costco', 'walmart', 'trader joe', 'whole foods', 'ralphs', 'vons', 'aldi', 'safeway', 'kroger', 'smart & final', 'smart and final', 'food 4 less', 'sprouts', 'albertsons', 'stater bros', 'h mart', 'northgate', 'superior grocers', 'grocery outlet', '99 ranch', 'erewhon', 'gelson']
+
 // Money moving between your own accounts, or paying off a card whose
 // purchases are already counted — importing these would double-count.
 const SKIP_DETAILED = new Set([
@@ -104,7 +106,11 @@ export function mapPlaidTransaction(tx) {
     return { ...base, amount: -tx.amount, group: 'income', category_key: 'refund' }
   }
   if (pfc.primary === 'TRANSFER_IN') return null
-  const known = DETAILED_MAP[pfc.detailed] || PRIMARY_MAP[pfc.primary]
+  // Warehouse and grocery chains come through as "general merchandise", which
+  // filed a Costco food run as a want. By name they're groceries.
+  const store = String(tx.merchant_name || tx.name || '').toLowerCase()
+  const grocer = GROCERS.find((g) => store.includes(g))
+  const known = (grocer && { group: 'needs', key: 'groceries' }) || DETAILED_MAP[pfc.detailed] || PRIMARY_MAP[pfc.primary]
   const mapped = known || { group: 'wants', key: 'other' }
   // Worth asking the person only when Plaid couldn't name the place or isn't
   // sure what it is. A known store (Amazon, Costco) filed under "other" is

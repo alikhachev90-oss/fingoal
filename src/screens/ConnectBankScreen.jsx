@@ -146,7 +146,7 @@ export default function ConnectBankScreen() {
           <Button type="button" variant="secondary" disabled={busy} onClick={testPurchase}>{t('bank.testPurchase')}</Button>
         )}
         {message && <p className="text-xs text-savings">{message}</p>}
-        {debug && (
+        {debug && new URLSearchParams(window.location.search).has('debug') && (
           <p className="text-[11px] text-muted leading-relaxed break-words">
             {debug.error
               ? `diag: ${debug.error}`

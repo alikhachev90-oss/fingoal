@@ -328,7 +328,14 @@ export default function GoalsScreen() {
 
               <BatteryProgress pct={plan?.progressPct || 0} label={t('common.savedOfTarget', { saved: fmt(goal.saved_amount), target: fmt(goal.target_amount) })} />
 
-              {plan && (
+              {plan?.overdue && plan.remaining > 0 && (
+                <div className="text-xs bg-wants/10 border border-wants/25 rounded-lg p-2.5 space-y-2">
+                  <p className="text-text">{t('goals.overdue', { amt: fmt(plan.remaining) })}</p>
+                  <button type="button" onClick={() => startEditGoal(goal)} className="text-primary font-medium">{t('goals.moveDeadline')}</button>
+                </div>
+              )}
+
+              {plan && !plan.overdue && (
                 <div className="text-xs text-muted space-y-1 bg-surface2 rounded-lg p-2.5" data-tour="goals-plan">
                   <p>{t('goals.perDay')}: <span className="text-text font-medium">{t('goals.perDayValue', { amt: fmt(plan.perDay) })}</span> ({t('goals.perMonth', { amt: fmt(plan.perMonth) })})</p>
                   <p>{t('goals.daysLeft')}: {plan.daysLeft}</p>
