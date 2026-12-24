@@ -47,6 +47,19 @@ function futureDate(months) {
 
 export default function GoalsScreen() {
   const { user, setUser, context, t, lang } = useApp()
+  // Which goals are unfolded; remembered on this device.
+  const [openGoals, setOpenGoals] = useState(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('goals_open') || '[]')) } catch { return new Set() }
+  })
+  function toggleGoal(id) {
+    setOpenGoals((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      try { localStorage.setItem('goals_open', JSON.stringify([...next])) } catch { /* private mode */ }
+      return next
+    })
+  }
   // Reload when something is logged on another tab (they stay mounted).
   const dataVersion = useDataVersion()
   const [settings, setSettings] = useState(null)
@@ -308,9 +321,34 @@ export default function GoalsScreen() {
                 { monthlyIncome: deriveMonthlyIncome(transactions), monthlyNeeds: monthlyNeedsBudget },
               )
             : null
+          const isOpen = openGoals.has(goal.id) || isSuggestedGoal || contributingGoalId === goal.id
+          const thumb = goalImage(user, goal.id)
+          const pct = Math.round(plan?.progressPct || 0)
+          if (!isOpen) {
+            // Folded: one line per goal, so ten goals still fit on a screen.
+            return (
+              <button key={goal.id} type="button" onClick={() => toggleGoal(goal.id)} className="glass rounded-[18px] w-full flex items-center gap-3 p-3 text-left">
+                {thumb
+                  ? <img src={thumb} alt="" className="w-11 h-11 rounded-xl object-cover shrink-0" />
+                  : <span className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0 font-semibold">{pct}%</span>}
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm font-semibold truncate">{goal.name}</span>
+                  <span className="block h-1.5 rounded-full bg-white/10 mt-1.5 overflow-hidden"><span className="block h-full bg-primary rounded-full" style={{ width: `${pct}%` }} /></span>
+                  <span className={`block text-[11px] mt-1 ${plan?.overdue ? 'text-wants' : 'text-muted'}`}>
+                    {t('common.savedOfTarget', { saved: fmt(goal.saved_amount), target: fmt(goal.target_amount) })}{plan?.overdue ? ` · ${t('goals.overdueShort')}` : ''}
+                  </span>
+                </span>
+                <ChevronDown size={16} className="text-muted shrink-0" />
+              </button>
+            )
+          }
           return (
             <Card key={goal.id} className="goal-card goal-detail-card space-y-3">
-              <GoalPhoto goal={goal} pct={Math.round(plan?.progressPct || 0)} />
+              <button type="button" onClick={() => toggleGoal(goal.id)} className="w-full flex items-center justify-between text-xs text-muted -mb-1">
+                <span>{t('goals.collapse')}</span>
+                <ChevronDown size={16} className="rotate-180" />
+              </button>
+              <GoalPhoto goal={goal} pct={pct} />
               <div className="flex items-start justify-between">
                 <div>
                   <p className="font-semibold">{goal.name}</p>

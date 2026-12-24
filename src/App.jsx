@@ -37,6 +37,8 @@ const CoachScreen = lazyScreen(() => import('./screens/CoachScreen'))
 const ReviewScreen = lazyScreen(() => import('./screens/ReviewScreen'))
 const BillsScreen = lazyScreen(() => import('./screens/BillsScreen'))
 const IousScreen = lazyScreen(() => import('./screens/IousScreen'))
+const InsightsScreen = lazyScreen(() => import('./screens/InsightsScreen'))
+const LessonsScreen = lazyScreen(() => import('./screens/LessonsScreen'))
 const TransactionsScreen = lazyScreen(() => import('./screens/TransactionsScreen'))
 import FeedbackButton from './components/FeedbackButton'
 import TabPager from './components/TabPager'
@@ -131,7 +133,7 @@ function Shell() {
     <Routes>
       <Route path="/auth" element={<AuthScreen />} />
       <Route path="/onboarding" element={<RequireAuth><OnboardingScreen /></RequireAuth>} />
-      {['/dashboard', '/entry', '/goals', '/insights', '/lessons'].map((path) => (
+      {['/dashboard', '/history', '/entry', '/goals', '/more'].map((path) => (
         <Route key={path} path={path} element={<RequireAuth><TabPager /></RequireAuth>} />
       ))}
       <Route path="/taxes" element={<RequireAuth><TaxEstimateScreen /></RequireAuth>} />
@@ -144,6 +146,8 @@ function Shell() {
       <Route path="/coach" element={<RequireAuth><CoachScreen /></RequireAuth>} />
       <Route path="/review" element={<RequireAuth><ReviewScreen /></RequireAuth>} />
       <Route path="/bills" element={<RequireAuth><BillsScreen /></RequireAuth>} />
+      <Route path="/insights" element={<RequireAuth><InsightsScreen /></RequireAuth>} />
+      <Route path="/lessons" element={<RequireAuth><LessonsScreen /></RequireAuth>} />
       <Route path="/transactions" element={<RequireAuth><TransactionsScreen /></RequireAuth>} />
       <Route path="/ious" element={<RequireAuth><IousScreen /></RequireAuth>} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />

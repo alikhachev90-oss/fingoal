@@ -1,13 +1,13 @@
 import { NavLink, useLocation } from 'react-router-dom'
-import { LayoutGrid, PlusCircle, Target, GraduationCap, Sparkles } from 'lucide-react'
+import { LayoutGrid, PlusCircle, Target, CalendarDays, Menu } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 
 const items = [
-  { to: '/dashboard', icon: LayoutGrid, key: 'nav.overview' },
+  { to: '/dashboard', icon: LayoutGrid, key: 'nav.home' },
+  { to: '/history', icon: CalendarDays, key: 'nav.history' },
   { to: '/entry', icon: PlusCircle, key: 'nav.entry' },
   { to: '/goals', icon: Target, key: 'nav.goals' },
-  { to: '/insights', icon: Sparkles, key: 'nav.insights' },
-  { to: '/lessons', icon: GraduationCap, key: 'nav.lessons' },
+  { to: '/more', icon: Menu, key: 'nav.more' },
 ]
 
 const TAB_PATHS = items.map((i) => i.to)

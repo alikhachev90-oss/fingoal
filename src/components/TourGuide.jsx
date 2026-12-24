@@ -10,6 +10,8 @@ const GAP = 6
 // explaining it. Runs automatically once per screen (tracked in
 // localStorage); `active`/`onActiveChange` let a screen's "?" button replay
 // it on demand.
+const AUTO_TOURS = false
+
 export default function TourGuide({ userId, context, screenKey, steps, lang, active, onActiveChange, autoStart = true }) {
   const [stepIdx, setStepIdx] = useState(0)
   const [rect, setRect] = useState(null)
@@ -31,7 +33,9 @@ export default function TourGuide({ userId, context, screenKey, steps, lang, act
       setRunning(false)
       return
     }
-    if (autoStart && !isTourDone(userId, context, screenKey)) {
+    // Tours no longer pop up by themselves on every tab; they open from the
+    // help button only.
+    if (autoStart && AUTO_TOURS && !isTourDone(userId, context, screenKey)) {
       setStepIdx(0)
       setRunning(true)
     }

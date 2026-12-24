@@ -11,8 +11,8 @@ import { fmtMoney } from '../lib/money'
 import { tidyReview } from '../lib/plaidSync'
 
 const GROUP_NAMES = {
-  needs: { ru: 'Нужное', en: 'Needs', es: 'Necesidades', fr: 'Essentiel' },
-  wants: { ru: 'Желания', en: 'Wants', es: 'Deseos', fr: 'Envies' },
+  needs: { ru: 'Обязательное', en: 'Needs', es: 'Necesidades', fr: 'Essentiel' },
+  wants: { ru: 'Хотелки', en: 'Wants', es: 'Deseos', fr: 'Envies' },
   savings: { ru: 'Сбережения', en: 'Savings', es: 'Ahorros', fr: 'Épargne' },
 }
 

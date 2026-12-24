@@ -14,7 +14,7 @@ const PAGE = 60
 
 // Every operation in one list, newest first, with a search: the bank app's
 // "Activity" screen. Tap a line to say what it was, or move it to work.
-export default function TransactionsScreen() {
+export default function TransactionsScreen({ embedded = false }) {
   const { user, context, t, lang } = useApp()
   const version = useDataVersion()
   const navigate = useNavigate()
@@ -51,11 +51,15 @@ export default function TransactionsScreen() {
   }
 
   return (
-    <div className="flex flex-col min-h-[100svh] max-w-app mx-auto w-full px-5 py-4 space-y-3">
-      <div className="flex items-center gap-2">
-        <button type="button" onClick={() => navigate(-1)} className="p-1.5 text-muted" aria-label={t('common.back')}><ArrowLeft size={19} /></button>
-        <h1 className="text-lg font-semibold">{t('tx.title')}</h1>
-      </div>
+    <div className={embedded ? 'space-y-3' : 'flex flex-col min-h-[100svh] max-w-app mx-auto w-full px-5 py-4 space-y-3'}>
+      {embedded
+        ? <h2 className="text-sm font-semibold pt-1">{t('tx.title')}</h2>
+        : (
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => navigate(-1)} className="p-1.5 text-muted" aria-label={t('common.back')}><ArrowLeft size={19} /></button>
+            <h1 className="text-lg font-semibold">{t('tx.title')}</h1>
+          </div>
+        )}
       <div className="relative">
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
         <Input value={query} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE) }} placeholder={t('tx.search')} aria-label={t('tx.search')} className="!pl-9" />
