@@ -32,6 +32,7 @@ function uid() {
 // write announces itself; screens listen via useDataVersion() and reload.
 let changeTimer = 0
 export function notifyChange() {
+  txCache.clear()
   clearTimeout(changeTimer)
   changeTimer = setTimeout(() => window.dispatchEvent(new Event('fintera-data-changed')), 50)
 }
@@ -344,6 +345,7 @@ async function deleteGoalImpl(userId, goalId) {
 // "Delete all my data" used to clear only this browser, so everything came
 // back on the next sign-in. Wipe the rows in the database too.
 export async function deleteAllUserData(userId) {
+  txCache.clear()
   localStorage.removeItem(LS_KEY)
   localStorage.removeItem(LOCAL_LESSONS_KEY)
   if (!supabaseEnabled) return
@@ -380,16 +382,45 @@ async function addToGoalSavingsImpl(userId, goalId, amount) {
 }
 
 // ------------------------------------------------------------- transactions
-export async function listTransactions(userId, context) {
-  if (supabaseEnabled) {
+// Supabase hands back at most 1000 rows per request, so a long history (a
+// linked bank adds a few hundred a month) is read page by page — otherwise
+// older operations would silently drop out of every total. Several screens
+// ask for the same list at once; they share one request, and any write
+// (notifyChange) starts the next read fresh.
+const TX_PAGE = 1000
+const TX_CACHE_MS = 15000
+const txCache = new Map()
+
+async function fetchAllTransactions(userId, context) {
+  const rows = []
+  for (let from = 0; ; from += TX_PAGE) {
     const { data, error } = await supabase
       .from('transactions')
       .select('*')
       .eq('user_id', userId)
       .eq('context', context)
       .order('date', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, from + TX_PAGE - 1)
     if (error) throw error
-    return data
+    rows.push(...(data || []))
+    if (!data || data.length < TX_PAGE) return rows
+  }
+}
+
+export async function listTransactions(userId, context) {
+  if (supabaseEnabled) {
+    const key = `${userId}|${context}`
+    const hit = txCache.get(key)
+    if (hit && Date.now() - hit.at < TX_CACHE_MS) return (await hit.promise).slice()
+    const promise = fetchAllTransactions(userId, context)
+    txCache.set(key, { at: Date.now(), promise })
+    try {
+      return (await promise).slice()
+    } catch (err) {
+      txCache.delete(key)
+      throw err
+    }
   }
   const db = loadMock()
   return db.transactions
